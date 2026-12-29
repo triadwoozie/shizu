@@ -1,6 +1,7 @@
 //! Reactive `egui` 0.38.1 UI components and understated finite transition state.
 
 pub mod command_palette;
+pub mod downloads_page;
 pub mod icons;
 pub mod internal_pages;
 pub mod invaders;
