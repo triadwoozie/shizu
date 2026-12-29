@@ -585,8 +585,18 @@ pub fn show_omnibox_dropdown(
         return;
     }
 
-    let width = anchor_rect.width().max(340.0).min(600.0);
-    let pos = pos2(anchor_rect.left(), anchor_rect.bottom() + 4.0);
+    let bounds = ctx.content_rect();
+    let outer_w = anchor_rect
+        .width()
+        .max(260.0)
+        .min((bounds.width() - 16.0).max(260.0));
+    let x = anchor_rect
+        .left()
+        .clamp(
+            bounds.left() + 8.0,
+            (bounds.right() - outer_w - 8.0).max(bounds.left() + 8.0),
+        );
+    let pos = pos2(x.round(), (anchor_rect.bottom() + 4.0).round());
 
     Area::new(Id::unique("omnibox_dropdown"))
         .order(Order::Foreground)
@@ -598,7 +608,8 @@ pub fn show_omnibox_dropdown(
                 .corner_radius(CornerRadius::same(6))
                 .inner_margin(Margin::same(4))
                 .show(ui, |ui| {
-                    ui.set_width(width);
+                    // Frame adds 4px inner margin on each side + 1px stroke -> align outer edges flush with anchor_rect.
+                    ui.set_width((outer_w - 10.0).max(240.0));
                     ui.spacing_mut().item_spacing = Vec2::new(0.0, 2.0);
 
                     for (idx, item) in suggestions.iter().enumerate() {

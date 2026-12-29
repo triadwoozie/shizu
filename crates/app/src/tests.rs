@@ -232,7 +232,7 @@ fn url_display_and_internal_tab_icons() {
     use crate::ui::sidebar::internal_tab_icon;
     use crate::ui::url_bar::format_display_url;
 
-    assert_eq!(format_display_url("https://www.google.com/webhp?hl=en"), "www.google.com");
+    assert_eq!(format_display_url("https://www.google.com/webhp?hl=en"), "google.com");
     assert_eq!(format_display_url("https://github.com/org/repo"), "github.com");
     assert_eq!(format_display_url("browser://settings"), "browser://settings");
 
@@ -764,4 +764,51 @@ fn tab_duplicate_close_right_and_close_others_invariants() {
         }
     }
     assert_eq!(state.active_workspace().tab_ids, vec![t2]);
+}
+
+#[test]
+fn always_show_full_urls_formatting() {
+    use crate::ui::url_bar::{format_display_url, omnibox_display_text};
+
+    assert_eq!(format_display_url("https://www.instagram.com/"), "instagram.com");
+    assert_eq!(format_display_url("http://www.example.com/a/b?q=1"), "example.com");
+    assert_eq!(format_display_url("https://github.com/user/repo"), "github.com");
+    assert_eq!(format_display_url("browser://settings"), "browser://settings");
+
+    // Unfocused with always_show_full_urls=false -> shortened
+    assert_eq!(
+        omnibox_display_text("https://www.instagram.com/explore/", false, false),
+        "instagram.com"
+    );
+    // Unfocused with always_show_full_urls=true -> full URL
+    assert_eq!(
+        omnibox_display_text("https://www.instagram.com/explore/", true, false),
+        "https://www.instagram.com/explore/"
+    );
+    // Focused always shows full URL regardless of setting
+    assert_eq!(
+        omnibox_display_text("https://www.instagram.com/explore/", false, true),
+        "https://www.instagram.com/explore/"
+    );
+}
+
+#[test]
+fn density_metrics_scaling_order() {
+    use crate::config::UiDensity;
+    use crate::theme::LayoutMetrics;
+
+    let compact = LayoutMetrics::for_density(UiDensity::Tight);
+    let default = LayoutMetrics::for_density(UiDensity::Normal);
+    let comfortable = LayoutMetrics::for_density(UiDensity::Relaxed);
+
+    assert!(comfortable.tab_strip_height > default.tab_strip_height);
+    assert!(default.tab_strip_height > compact.tab_strip_height);
+    assert!(comfortable.nav_toolbar_height > default.nav_toolbar_height);
+    assert!(default.nav_toolbar_height > compact.nav_toolbar_height);
+    assert!(comfortable.url_pill_height > default.url_pill_height);
+    assert!(default.url_pill_height > compact.url_pill_height);
+    assert!(comfortable.bookmarks_bar_height > default.bookmarks_bar_height);
+    assert!(default.bookmarks_bar_height > compact.bookmarks_bar_height);
+    assert!(comfortable.menu_row_height > default.menu_row_height);
+    assert!(default.menu_row_height > compact.menu_row_height);
 }

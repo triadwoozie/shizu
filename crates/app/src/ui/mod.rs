@@ -95,6 +95,7 @@ pub struct SidebarAnimState {
     pub extension_confirm_remove: Option<String>,
     pub downloads_popover_open: bool,
     pub downloads_popover_anchor: Option<egui::Rect>,
+    pub last_zoom_change: Option<Instant>,
 }
 
 impl SidebarAnimState {
@@ -267,6 +268,8 @@ pub enum UiAction {
     ToggleBookmarksBar,
     SetBookmarksBarMode(BookmarksBarMode),
     ToggleHomeButton,
+    ToggleShowSidebarButton,
+    GoHome,
     ToggleAutocompleteEnabled,
     ToggleAutocompleteHistory,
     ToggleAutocompleteBookmarks,
@@ -312,6 +315,7 @@ pub enum UiAction {
     LoadFirefoxTheme(String),
     ClearFirefoxTheme,
     SetDefaultZoom(i32),
+    #[allow(dead_code)]
     ToggleCompactMode,
     ToggleWindowBlur,
     SetStartupBehavior(StartupBehavior),

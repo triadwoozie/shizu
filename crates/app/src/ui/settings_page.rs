@@ -1237,6 +1237,13 @@ fn show_cat_appearance(
         });
         row_divider(ui, p);
 
+        settings_row(ui, p, "Show sidebar button", Some("Toggle sidebar button in horizontal toolbar (Ctrl+B still works)"), |ui| {
+            if pill_toggle(ui, p, "tog_sb_btn", config.show_sidebar_button).clicked() {
+                actions.push(UiAction::ToggleShowSidebarButton);
+            }
+        });
+        row_divider(ui, p);
+
         settings_row(
             ui,
             p,
@@ -1278,13 +1285,6 @@ fn show_cat_appearance(
         settings_row(ui, p, "Use wide address bar", None, |ui| {
             if pill_toggle(ui, p, "tog_wide_url", config.wide_address_bar).clicked() {
                 actions.push(UiAction::ToggleWideAddressBar);
-            }
-        });
-        row_divider(ui, p);
-
-        settings_row(ui, p, "Use compact mode", Some("Tighter toolbar & sidebar padding"), |ui| {
-            if pill_toggle(ui, p, "tog_compact", config.compact_mode).clicked() {
-                actions.push(UiAction::ToggleCompactMode);
             }
         });
         row_divider(ui, p);
@@ -1346,7 +1346,11 @@ fn show_cat_appearance(
         );
         row_divider(ui, p);
 
-        settings_row(ui, p, "UI font family", None, |ui| {
+        let font_warn = ui
+            .ctx()
+            .data(|d| d.get_temp::<Option<String>>(Id::unique("ui_font_warning")))
+            .flatten();
+        settings_row(ui, p, "UI font family", font_warn.as_deref(), |ui| {
             let mut cur = config.ui_font_family;
             ComboBox::from_id_salt(Id::unique("combo_ui_font_family"))
                 .selected_text(cur.label())
@@ -1381,16 +1385,16 @@ fn show_cat_appearance(
         });
         row_divider(ui, p);
 
-        settings_row(ui, p, "Density", Some("Overall chrome spacing scale"), |ui| {
+        settings_row(ui, p, "Density", Some("Single chrome spacing scale (Comfortable / Default / Compact)"), |ui| {
             let mut cur = config.ui_density;
             ComboBox::from_id_salt(Id::unique("combo_ui_density"))
                 .selected_text(cur.label())
-                .width(120.0)
+                .width(132.0)
                 .show_ui(ui, |ui| {
                     for opt in [
-                        crate::config::UiDensity::Tight,
-                        crate::config::UiDensity::Normal,
                         crate::config::UiDensity::Relaxed,
+                        crate::config::UiDensity::Normal,
+                        crate::config::UiDensity::Tight,
                     ] {
                         if ui.selectable_value(&mut cur, opt, opt.label()).clicked() {
                             actions.push(UiAction::SetUiDensity(opt));

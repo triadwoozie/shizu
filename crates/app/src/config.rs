@@ -53,9 +53,9 @@ impl UiDensity {
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Tight => "Tight",
-            Self::Normal => "Normal",
-            Self::Relaxed => "Relaxed",
+            Self::Tight => "Compact",
+            Self::Normal => "Default",
+            Self::Relaxed => "Comfortable",
         }
     }
 }
@@ -80,6 +80,10 @@ impl UiFontFamily {
             Self::SansSerif => "Sans-serif",
         }
     }
+}
+
+fn default_true_flag() -> bool {
+    true
 }
 
 fn default_rounding_scale_px() -> u8 {
@@ -1070,6 +1074,8 @@ pub struct UiConfig {
     pub show_bookmarks_bar: bool,
     pub bookmarks_bar_mode: BookmarksBarMode,
     pub show_home_button: bool,
+    #[serde(default = "default_true_flag")]
+    pub show_sidebar_button: bool,
     pub autocomplete_enabled: bool,
     pub autocomplete_history: bool,
     pub autocomplete_bookmarks: bool,
@@ -1140,6 +1146,7 @@ impl Default for UiConfig {
             show_bookmarks_bar: false,
             bookmarks_bar_mode: BookmarksBarMode::Never,
             show_home_button: false,
+            show_sidebar_button: true,
             autocomplete_enabled: true,
             autocomplete_history: true,
             autocomplete_bookmarks: true,

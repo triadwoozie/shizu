@@ -12,6 +12,7 @@ pub enum IconKind {
     ArrowLeft,
     ArrowRight,
     Reload,
+    House,
     SidebarLeft,
     Lock,
     Search,
@@ -69,6 +70,7 @@ impl IconKind {
             Self::ArrowLeft => "\u{e058}",    // arrow-left
             Self::ArrowRight => "\u{e06c}",   // arrow-right
             Self::Reload => "\u{e036}",       // arrow-clockwise
+            Self::House => "\u{e2c2}",        // house
             Self::SidebarLeft => "\u{ec24}",  // sidebar-simple
             Self::Lock => "\u{e2fa}",         // lock
             Self::Search => "\u{e30c}",       // magnifying-glass

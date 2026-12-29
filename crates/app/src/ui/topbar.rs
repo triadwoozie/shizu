@@ -45,7 +45,7 @@ pub fn show_topbar(
     actions: &mut Vec<UiAction>,
 ) {
     let p = Palette::for_ctx(ui.ctx(), config);
-    let metrics = crate::theme::LayoutMetrics::for_compact(config.compact_mode);
+    let metrics = crate::theme::LayoutMetrics::for_density(config.ui_density);
     let pad = if config.compact_mode { 6 } else { SIDEBAR_PADDING as i8 };
     let show_horiz_strip = config.tab_layout == TabLayout::HorizontalTopBar;
     let strip_h = metrics.tab_strip_height;
@@ -156,17 +156,20 @@ pub fn show_topbar(
                 }
 
                 // Sidebar toggle button (flat transparent idle state, matching Back/Forward/Reload)
-                let sb_tip = if config.tab_layout == TabLayout::TopbarWithVerticalTabs {
-                    "Collapse / expand vertical tabs"
-                } else {
-                    "Switch to vertical sidebar"
-                };
-                if nav_icon_button(ui, &p, "top_sb_toggle", sb_tip, IconKind::SidebarLeft).clicked()
-                {
-                    if config.tab_layout == TabLayout::TopbarWithVerticalTabs {
-                        actions.push(UiAction::ToggleSidebar);
+                if config.show_sidebar_button {
+                    let sb_tip = if config.tab_layout == TabLayout::TopbarWithVerticalTabs {
+                        "Collapse / expand vertical tabs"
                     } else {
-                        actions.push(UiAction::ToggleTabLayout);
+                        "Switch to vertical sidebar"
+                    };
+                    if nav_icon_button(ui, &p, "top_sb_toggle", sb_tip, IconKind::SidebarLeft)
+                        .clicked()
+                    {
+                        if config.tab_layout == TabLayout::TopbarWithVerticalTabs {
+                            actions.push(UiAction::ToggleSidebar);
+                        } else {
+                            actions.push(UiAction::ToggleTabLayout);
+                        }
                     }
                 }
 
@@ -188,14 +191,9 @@ pub fn show_topbar(
                     actions.push(UiAction::Reload);
                 }
                 if config.show_home_button
-                    && nav_icon_button(ui, &p, "top_home", "Home", IconKind::Globe).clicked()
+                    && nav_icon_button(ui, &p, "top_home", "Home", IconKind::House).clicked()
                 {
-                    let target = if config.startup_url.trim().is_empty() {
-                        String::new()
-                    } else {
-                        config.startup_url.clone()
-                    };
-                    actions.push(UiAction::NavigateUrl(target));
+                    actions.push(UiAction::GoHome);
                 }
 
                 // Compute right-side toolbar icons width accurately so the URL pill sits cleanly between left nav and right icons.
@@ -469,7 +467,7 @@ pub fn show_topbar(
 
             // 3. Optional Bookmarks Bar (auto-hidden in Compact Mode unless on New Tab)
             if show_bm_bar {
-                let bm_h = if config.compact_mode { 27.0 } else { 30.0 };
+                let bm_h = metrics.bookmarks_bar_height;
                 let (bm_outer, _) =
                     ui.allocate_exact_size(Vec2::new(ui.available_width(), bm_h), Sense::hover());
                 if show_horiz_strip {

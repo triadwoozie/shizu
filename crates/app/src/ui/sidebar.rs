@@ -44,7 +44,7 @@ pub fn show_sidebar(
     actions: &mut Vec<UiAction>,
 ) {
     let p = Palette::for_ctx(ui.ctx(), config);
-    let metrics = crate::theme::LayoutMetrics::for_compact(config.compact_mode);
+    let metrics = crate::theme::LayoutMetrics::for_density(config.ui_density);
     let target_width = if config.sidebar_collapsed {
         metrics.sidebar_collapsed_width
     } else if config.compact_mode {
@@ -172,7 +172,7 @@ pub fn show_vertical_tab_rail(
     actions: &mut Vec<UiAction>,
 ) {
     let p = Palette::for_ctx(ui.ctx(), config);
-    let metrics = crate::theme::LayoutMetrics::for_compact(config.compact_mode);
+    let metrics = crate::theme::LayoutMetrics::for_density(config.ui_density);
     let has_fx = ui.ctx().data(|d| {
         d.get_temp::<std::sync::Arc<crate::fx_theme::FxTheme>>(Id::unique("active_fx_theme"))
             .is_some()

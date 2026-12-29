@@ -38,13 +38,15 @@ pub const ESSENTIAL_HEIGHT: f32 = 42.0;
 pub const TAB_ROW_HEIGHT: f32 = 34.0;
 pub const FOOTER_HEIGHT: f32 = 36.0;
 
-/// Responsive layout metrics for Normal vs Compact Mode across all tab layouts.
+/// Responsive layout metrics for `Compact` / `Default` / `Comfortable` density tiers.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct LayoutMetrics {
     pub tab_strip_height: f32,
     pub nav_toolbar_height: f32,
     pub url_pill_height: f32,
+    pub bookmarks_bar_height: f32,
     pub tab_row_height: f32,
+    pub menu_row_height: f32,
     pub sidebar_collapsed_width: f32,
     pub sidebar_expanded_min_width: f32,
     pub sidebar_padding: f32,
@@ -54,31 +56,57 @@ pub struct LayoutMetrics {
 
 impl LayoutMetrics {
     #[must_use]
-    pub const fn for_compact(compact: bool) -> Self {
-        if compact {
-            Self {
+    pub const fn for_density(density: crate::config::UiDensity) -> Self {
+        match density {
+            crate::config::UiDensity::Tight => Self {
                 tab_strip_height: 30.0,
                 nav_toolbar_height: 34.0,
                 url_pill_height: 26.0,
+                bookmarks_bar_height: 26.0,
                 tab_row_height: 28.0,
+                menu_row_height: 24.0,
                 sidebar_collapsed_width: 40.0,
                 sidebar_expanded_min_width: 152.0,
                 sidebar_padding: 6.0,
                 footer_height: 30.0,
                 viewport_card_inset: 4,
-            }
-        } else {
-            Self {
+            },
+            crate::config::UiDensity::Normal => Self {
                 tab_strip_height: TAB_STRIP_HEIGHT,
                 nav_toolbar_height: NAV_TOOLBAR_HEIGHT,
                 url_pill_height: URL_PILL_HEIGHT,
+                bookmarks_bar_height: BOOKMARKS_BAR_HEIGHT,
                 tab_row_height: TAB_ROW_HEIGHT,
+                menu_row_height: 28.0,
                 sidebar_collapsed_width: SIDEBAR_COLLAPSED_WIDTH,
                 sidebar_expanded_min_width: 160.0,
                 sidebar_padding: SIDEBAR_PADDING,
                 footer_height: FOOTER_HEIGHT,
                 viewport_card_inset: 8,
-            }
+            },
+            crate::config::UiDensity::Relaxed => Self {
+                tab_strip_height: 40.0,
+                nav_toolbar_height: 46.0,
+                url_pill_height: 34.0,
+                bookmarks_bar_height: 34.0,
+                tab_row_height: 38.0,
+                menu_row_height: 32.0,
+                sidebar_collapsed_width: 58.0,
+                sidebar_expanded_min_width: 176.0,
+                sidebar_padding: 12.0,
+                footer_height: 40.0,
+                viewport_card_inset: 10,
+            },
+        }
+    }
+
+    #[allow(dead_code)]
+    #[must_use]
+    pub const fn for_compact(compact: bool) -> Self {
+        if compact {
+            Self::for_density(crate::config::UiDensity::Tight)
+        } else {
+            Self::for_density(crate::config::UiDensity::Normal)
         }
     }
 }
@@ -728,12 +756,16 @@ pub fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
 /// Loads the OS default UI sans-serif and monospace fonts first (via GNOME `gsettings` / `fc-match`),
 /// safely skipping variable CFF2 `.otf` fonts unsupported by `egui`, with static `.ttf` fallbacks.
 pub fn load_fonts(ctx: &egui::Context) {
-    let os_sans = read_gnome_interface_font("font-name")
-        .or_else(|| read_fc_match_font("sans-serif"));
+    let _ = load_fonts_for_family(ctx, crate::config::UiFontFamily::SystemDefault);
+}
 
-    let os_mono = read_gnome_interface_font("monospace-font-name")
-        .or_else(|| read_fc_match_font("monospace"));
-
+/// Rebuilds `egui::FontDefinitions` for the selected `UiFontFamily` while preserving
+/// the vendored `Phosphor.ttf` icon font and fallback fonts. Returns a short warning string
+/// when a requested font cannot be located on disk (falls back safely without panicking).
+pub fn load_fonts_for_family(
+    ctx: &egui::Context,
+    family: crate::config::UiFontFamily,
+) -> Option<String> {
     let fallback_sans = read_first_existing(&[
         "crates/app/assets/fonts/Inter-Regular.ttf",
         "assets/fonts/Inter-Regular.ttf",
@@ -764,10 +796,45 @@ pub fn load_fonts(ctx: &egui::Context) {
         "C:\\Windows\\Fonts\\consola.ttf",
     ]);
 
-    let primary_sans = os_sans.or(fallback_sans).or_else(find_departure_mono_bytes);
-    let primary_mono = os_mono.or(fallback_mono).or_else(find_departure_mono_bytes);
+    let os_sans = read_gnome_interface_font("font-name")
+        .or_else(|| read_fc_match_font("sans-serif"));
+    let os_mono = read_gnome_interface_font("monospace-font-name")
+        .or_else(|| read_fc_match_font("monospace"));
+    let departure = find_departure_mono_bytes();
+
+    let mut warning: Option<String> = None;
+    let primary_sans = match family {
+        crate::config::UiFontFamily::SystemDefault => os_sans
+            .clone()
+            .or_else(|| fallback_sans.clone())
+            .or_else(|| departure.clone()),
+        crate::config::UiFontFamily::SansSerif => read_fc_match_font("sans-serif")
+            .or_else(|| fallback_sans.clone())
+            .or_else(|| departure.clone()),
+        crate::config::UiFontFamily::Monospace => {
+            let m = os_mono.clone().or_else(|| fallback_mono.clone());
+            if m.is_none() {
+                warning = Some("Monospace font not found; using fallback font.".to_owned());
+            }
+            m.or_else(|| departure.clone()).or_else(|| fallback_sans.clone())
+        }
+        crate::config::UiFontFamily::DepartureMono => {
+            let d = departure.clone().or_else(|| read_fc_match_font("Departure Mono"));
+            if d.is_none() {
+                warning = Some("Departure Mono not found on disk; using fallback font.".to_owned());
+            }
+            d.or_else(|| os_mono.clone()).or_else(|| fallback_mono.clone()).or_else(|| fallback_sans.clone())
+        }
+    };
+    let primary_mono = os_mono
+        .or(fallback_mono)
+        .or(departure);
 
     load_font_bytes(ctx, primary_sans, primary_mono);
+    ctx.data_mut(|d| {
+        d.insert_temp(egui::Id::unique("ui_font_warning"), warning.clone());
+    });
+    warning
 }
 
 /// Registers explicit sans and mono font byte slices with `egui` (`default_fonts` off).

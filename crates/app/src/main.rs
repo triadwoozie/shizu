@@ -101,6 +101,10 @@ struct CliLaunchOptions {
     open_site_info: bool,
     zoom_percent: Option<i32>,
     settings_section: Option<String>,
+    wide_url_bar: bool,
+    always_full_urls: bool,
+    show_home_button: bool,
+    density: Option<crate::config::UiDensity>,
 }
 
 fn parse_cli_options() -> CliLaunchOptions {
@@ -147,6 +151,19 @@ fn parse_cli_options() -> CliLaunchOptions {
             "--settings-section" => {
                 if let Some(s) = args.next() {
                     opts.settings_section = Some(s);
+                }
+            }
+            "--wide-url-bar" => opts.wide_url_bar = true,
+            "--always-full-urls" => opts.always_full_urls = true,
+            "--show-home-button" => opts.show_home_button = true,
+            "--density" => {
+                if let Some(d) = args.next() {
+                    opts.density = match d.to_ascii_lowercase().as_str() {
+                        "compact" | "tight" => Some(crate::config::UiDensity::Tight),
+                        "default" | "normal" => Some(crate::config::UiDensity::Normal),
+                        "comfortable" | "relaxed" => Some(crate::config::UiDensity::Relaxed),
+                        _ => None,
+                    };
                 }
             }
             "--open-url" => {
@@ -340,7 +357,23 @@ impl BrowserApp {
         }
         if cli.compact_mode {
             config.compact_mode = true;
+            config.ui_density = crate::config::UiDensity::Tight;
         }
+        if let Some(d) = cli.density {
+            config.ui_density = d;
+            config.compact_mode = d == crate::config::UiDensity::Tight;
+        }
+        if cli.wide_url_bar {
+            config.wide_address_bar = true;
+        }
+        if cli.always_full_urls {
+            config.always_show_full_urls = true;
+        }
+        if cli.show_home_button {
+            config.show_home_button = true;
+        }
+        let _ = theme::load_fonts_for_family(&egui_ctx, config.ui_font_family);
+        theme::apply_ui_font_scale(&egui_ctx, config.ui_font_family, config.ui_font_size_px);
         if let Some(show_bm) = cli.bookmarks_bar {
             config.show_bookmarks_bar = show_bm;
             config.bookmarks_bar_mode = if show_bm {
@@ -1383,6 +1416,28 @@ impl BrowserApp {
                     self.config.show_home_button = !self.config.show_home_button;
                     save_settings(&self.config);
                 }
+                UiAction::ToggleShowSidebarButton => {
+                    self.config.show_sidebar_button = !self.config.show_sidebar_button;
+                    save_settings(&self.config);
+                }
+                UiAction::GoHome => {
+                    let target = self.config.startup_url.trim().to_owned();
+                    if target.is_empty() {
+                        if let Some(tab_id) = self.state.active_tab_id() {
+                            self.favicon_urls.remove(&tab_id);
+                            if let Some(tab) = self.state.tab_mut(tab_id) {
+                                tab.url.clear();
+                                tab.title = "New Tab".to_owned();
+                                tab.lifecycle = TabLifecycle::Live;
+                                tab.blocked_count = 0;
+                            }
+                            self.sync_url_draft();
+                            self.activate_cef_for_current_tab();
+                        }
+                    } else {
+                        self.apply_actions(vec![UiAction::NavigateUrl(target)]);
+                    }
+                }
                 UiAction::ToggleAutocompleteEnabled => {
                     self.config.autocomplete_enabled = !self.config.autocomplete_enabled;
                     save_settings(&self.config);
@@ -1585,6 +1640,7 @@ impl BrowserApp {
                 }
                 UiAction::SetUiFontFamily(fam) => {
                     self.config.ui_font_family = fam;
+                    let _ = theme::load_fonts_for_family(&self.egui_ctx, self.config.ui_font_family);
                     theme::apply_ui_font_scale(
                         &self.egui_ctx,
                         self.config.ui_font_family,
@@ -1609,6 +1665,7 @@ impl BrowserApp {
                 UiAction::ResetAppearanceDefaults => {
                     self.config.reset_appearance_defaults();
                     apply_theme(&self.egui_ctx, self.config.theme, self.config.accent);
+                    let _ = theme::load_fonts_for_family(&self.egui_ctx, self.config.ui_font_family);
                     theme::apply_ui_font_scale(
                         &self.egui_ctx,
                         self.config.ui_font_family,
@@ -1987,6 +2044,7 @@ impl BrowserApp {
                 }
                 UiAction::ZoomIn => {
                     self.zoom_percent = (self.zoom_percent + 10).min(300);
+                    self.anim.last_zoom_change = Some(Instant::now());
                     if let Some(host) = self
                         .state
                         .active_tab_id()
@@ -2003,6 +2061,7 @@ impl BrowserApp {
                 }
                 UiAction::ZoomOut => {
                     self.zoom_percent = (self.zoom_percent - 10).max(25);
+                    self.anim.last_zoom_change = Some(Instant::now());
                     if let Some(host) = self
                         .state
                         .active_tab_id()
@@ -2019,6 +2078,7 @@ impl BrowserApp {
                 }
                 UiAction::ZoomReset => {
                     self.zoom_percent = self.config.default_zoom_percent;
+                    self.anim.last_zoom_change = Some(Instant::now());
                     if let Some(host) = self
                         .state
                         .active_tab_id()
@@ -2831,7 +2891,19 @@ impl BrowserApp {
                             (rx, ry)
                         }
                     };
-                    cef.send_mouse_wheel(tab_id, vx, vy, dx, dy, mods);
+                    if self.modifiers.control_key() && dy != 0 {
+                        let action = if dy > 0 {
+                            UiAction::ZoomIn
+                        } else {
+                            UiAction::ZoomOut
+                        };
+                        self.apply_actions(vec![action]);
+                        if let Some(w) = &self.window {
+                            w.request_redraw();
+                        }
+                    } else {
+                        cef.send_mouse_wheel(tab_id, vx, vy, dx, dy, mods);
+                    }
                 }
                 WindowEvent::KeyboardInput { event: key_ev, .. }
                     if self.pointer_locked
@@ -3060,6 +3132,10 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
                         .is_some()
                 });
                 let is_fullscreen = window.fullscreen().is_some();
+                let active_zoom_pct = self.zoom_percent;
+                self.egui_ctx.data_mut(|d| {
+                    d.insert_temp(Id::unique("active_tab_zoom_pct"), active_zoom_pct);
+                });
                 let full_output = self.egui_ctx.run_ui(raw_input, |ui| {
                     if !has_fx_theme && self.config.theme != config::ThemeMode::Light {
                         let grad_alpha = if self.config.window_blur { 232 } else { 255 };

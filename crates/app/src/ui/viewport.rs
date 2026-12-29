@@ -49,7 +49,7 @@ pub fn show_viewport(
         && cef_texture.is_some()
         && active_tab.is_some_and(|t| !t.url.is_empty() && !t.is_discarded());
 
-    let metrics = crate::theme::LayoutMetrics::for_compact(config.compact_mode);
+    let metrics = crate::theme::LayoutMetrics::for_density(config.ui_density);
     let card_inset = if is_fullscreen {
         0
     } else {

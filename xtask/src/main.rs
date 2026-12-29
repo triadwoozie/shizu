@@ -132,6 +132,7 @@ const DEFAULT_VIEWS: &[&str] = &["horizontal", "vertical", "menu_open", "setting
 
 const ALL_VIEWS: &[ViewSpec] = &[
     ViewSpec { name: "horizontal", file: "horizontal.png", args: "--tab-layout horizontal", desc: "Horizontal tab strip + nav bar + bookmarks bar" },
+    ViewSpec { name: "horizontal_home", file: "horizontal_home.png", args: "--tab-layout horizontal --show-home-button", desc: "Horizontal layout showing House Home button" },
     ViewSpec { name: "vertical", file: "vertical.png", args: "--tab-layout vertical", desc: "Zen vertical sidebar expanded" },
     ViewSpec { name: "menu_open", file: "menu_open.png", args: "--open-menu", desc: "3-dot browser dropdown menu" },
     ViewSpec { name: "settings", file: "settings.png", args: "--open-url browser://settings", desc: "Settings (Get started)" },
@@ -139,7 +140,11 @@ const ALL_VIEWS: &[ViewSpec] = &[
     ViewSpec { name: "bookmarks", file: "bookmarks.png", args: "--open-url browser://bookmarks", desc: "Bookmarks manager page" },
     ViewSpec { name: "bookmarks_hidden", file: "bookmarks_hidden.png", args: "--tab-layout horizontal --no-bookmarks-bar", desc: "Horizontal layout with bookmarks bar hidden" },
     ViewSpec { name: "omnibox", file: "omnibox.png", args: "--focus-url --query rust", desc: "Omnibox focused with autocomplete query" },
+    ViewSpec { name: "omnibox_wide", file: "omnibox_wide.png", args: "--tab-layout horizontal --wide-url-bar --focus-url --query rust", desc: "Wide address bar with flush autocomplete dropdown" },
+    ViewSpec { name: "full_urls", file: "full_urls.png", args: "--tab-layout horizontal --always-full-urls --open-url https://www.instagram.com/explore/", desc: "Unfocused omnibox showing full URL" },
+    ViewSpec { name: "short_urls", file: "short_urls.png", args: "--tab-layout horizontal --open-url https://www.instagram.com/explore/", desc: "Unfocused omnibox showing shortened host" },
     ViewSpec { name: "omnibox_zoom", file: "omnibox_zoom.png", args: "--tab-layout horizontal --zoom 125", desc: "Omnibox showing non-100% zoom reset pill" },
+    ViewSpec { name: "density_comfortable", file: "density_comfortable.png", args: "--tab-layout horizontal --density comfortable", desc: "Comfortable density tier (horizontal top bar)" },
     ViewSpec { name: "extensions_popover", file: "extensions_popover.png", args: "--tab-layout horizontal --open-extensions", desc: "Toolbar Extensions popover" },
     ViewSpec { name: "downloads_popover", file: "downloads_popover.png", args: "--tab-layout horizontal --open-downloads", desc: "Toolbar Downloads popover" },
     ViewSpec { name: "site_info", file: "site_info.png", args: "--tab-layout horizontal --open-site-info", desc: "Site info & per-site permissions popover" },

@@ -23,7 +23,8 @@ use crate::ui::{
     BookmarkContextMenu, BookmarkEditState, SidebarAnimState, UiAction,
 };
 
-/// Strips `http://` / `https://`, path, query, and fragment for clean unfocused domain-only URL display.
+/// Strips `http://` / `https://`, leading `www.`, path, query, fragment, and trailing `/`
+/// for clean unfocused URL display.
 #[must_use]
 pub fn format_display_url(raw: &str) -> String {
     let trimmed = raw.trim();
@@ -34,15 +35,61 @@ pub fn format_display_url(raw: &str) -> String {
         .strip_prefix("https://")
         .or_else(|| trimmed.strip_prefix("http://"))
         .unwrap_or(trimmed);
+    let stripped = stripped.strip_prefix("www.").unwrap_or(stripped);
 
     let host = stripped
         .split(['/', '?', '#'])
         .next()
-        .unwrap_or(stripped);
+        .unwrap_or(stripped)
+        .trim_end_matches('/');
     if !host.is_empty() {
         return host.to_owned();
     }
-    stripped.to_owned()
+    stripped.trim_end_matches('/').to_owned()
+}
+
+/// Returns the string displayed in the omnibox depending on focus and `always_show_full_urls`.
+#[must_use]
+pub fn omnibox_display_text(raw: &str, always_show_full_urls: bool, has_focus: bool) -> String {
+    if raw.is_empty() {
+        return String::new();
+    }
+    if has_focus || always_show_full_urls {
+        raw.to_owned()
+    } else {
+        format_display_url(raw)
+    }
+}
+
+/// Pure helper returning `Some((opacity, accent_t))` for the omnibox zoom pill,
+/// or `None` when settled hidden at `100%`.
+/// - `0.0..=2.0s` after a zoom change: full opacity, full accent highlight (`(1.0, 1.0)`).
+/// - `2.0..=2.35s`: smooth cubic-out fade (`accent -> grey` if `!= 100%`, `visible -> hidden` if `== 100%`).
+/// - `> 2.35s` (or no recent change): persistent muted grey if `!= 100%`, hidden if `== 100%`.
+#[must_use]
+pub fn zoom_pill_visual(zoom_percent: i32, elapsed_secs: Option<f32>) -> Option<(f32, f32)> {
+    const HOLD: f32 = 2.0;
+    const FADE: f32 = 0.35;
+    let is_default = zoom_percent == 100;
+    match elapsed_secs {
+        Some(t) if t <= HOLD => Some((1.0, 1.0)),
+        Some(t) if t <= HOLD + FADE => {
+            let u = ((t - HOLD) / FADE).clamp(0.0, 1.0);
+            let inv = (1.0 - u).powi(3);
+            if is_default {
+                Some((inv, inv))
+            } else {
+                Some((1.0, inv))
+            }
+        }
+        _ => {
+            if is_default {
+                None
+            } else {
+                Some((1.0, 0.0))
+            }
+        }
+    }
 }
 
 /// Renders the shared URL pill with leading lock/site-info button, bookmark star,
@@ -82,7 +129,7 @@ pub fn show_url_bar(
         focus_t,
     );
 
-    let pill_height = crate::theme::LayoutMetrics::for_compact(config.compact_mode).url_pill_height;
+    let pill_height = crate::theme::LayoutMetrics::for_density(config.ui_density).url_pill_height;
     let (pill_rect, pill_resp) = ui.allocate_exact_size(
         Vec2::new(ui.available_width(), pill_height),
         Sense::click(),
@@ -312,38 +359,76 @@ pub fn show_url_bar(
         actions.push(UiAction::ToggleSiteBlocking);
     }
 
-    // Compact zoom pill inside the omnibox when active host zoom != 100%
-    let active_zoom = active_host
-        .as_deref()
-        .map_or(config.default_zoom_percent, |h| config.zoom_for_host(h));
-    if active_zoom != 100 && !has_focus {
+    // Compact zoom pill (magnifying glass + %) inside the omnibox with two-stage fade.
+    let active_zoom = ui
+        .ctx()
+        .data(|d| d.get_temp::<i32>(Id::unique("active_tab_zoom_pct")))
+        .unwrap_or_else(|| {
+            active_host
+                .as_deref()
+                .map_or(config.default_zoom_percent, |h| config.zoom_for_host(h))
+        });
+    let elapsed_zoom = anim
+        .last_zoom_change
+        .map(|inst| inst.elapsed().as_secs_f32());
+    if let Some(t) = elapsed_zoom {
+        if t <= 2.35 {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(16));
+        } else {
+            anim.last_zoom_change = None;
+        }
+    }
+    let zoom_visual = if has_focus {
+        None
+    } else {
+        zoom_pill_visual(active_zoom, elapsed_zoom)
+    };
+    let show_zoom_pill = zoom_visual.is_some();
+    if let Some((pill_op, accent_t)) = zoom_visual {
         let z_label = format!("{active_zoom}%");
-        let z_offset = if show_copy { 104.0 } else { 78.0 };
-        let z_rect = Rect::from_center_size(
-            pos2((pill_rect.right() - z_offset).round(), pill_rect.center().y.round()),
-            Vec2::new(40.0, 20.0),
+        let z_w = 56.0;
+        let z_right = pill_rect.right() - if show_copy { 84.0 } else { 58.0 };
+        let z_rect = Rect::from_min_max(
+            pos2((z_right - z_w).round(), (pill_rect.center().y - 10.0).round()),
+            pos2(z_right.round(), (pill_rect.center().y + 10.0).round()),
         );
         let z_resp = ui.interact(z_rect, Id::unique("url_pill_zoom_reset"), Sense::click());
+        let base_bg = if z_resp.hovered() {
+            p.surface_active
+        } else {
+            lerp_color(p.surface_hover, Color32::from_rgba_unmultiplied(p.accent.r(), p.accent.g(), p.accent.b(), 48), accent_t)
+        };
+        let bg_a = ((base_bg.a() as f32) * pill_op).round() as u8;
         ui.painter().rect_filled(
             z_rect,
             CornerRadius::same(10),
-            if z_resp.hovered() {
-                p.surface_active
-            } else {
-                p.surface_hover
-            },
+            Color32::from_rgba_unmultiplied(base_bg.r(), base_bg.g(), base_bg.b(), bg_a),
+        );
+        let fg_base = if z_resp.hovered() {
+            p.text_primary
+        } else {
+            lerp_color(p.text_secondary, p.accent, accent_t)
+        };
+        let fg_a = ((fg_base.a() as f32) * pill_op).round() as u8;
+        let z_col = Color32::from_rgba_unmultiplied(fg_base.r(), fg_base.g(), fg_base.b(), fg_a);
+        icons::paint_sized(
+            ui.painter(),
+            pos2((z_rect.left() + 11.0).round(), z_rect.center().y.round()),
+            IconKind::Search,
+            11.0,
+            z_col,
         );
         ui.painter().text(
-            z_rect.center(),
-            Align2::CENTER_CENTER,
+            pos2((z_rect.left() + 20.0).round(), z_rect.center().y.round()),
+            Align2::LEFT_CENTER,
             z_label,
             FontId::proportional(10.5),
-            if z_resp.hovered() {
-                p.text_primary
-            } else {
-                p.accent
-            },
+            z_col,
         );
+        if z_resp.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
         if z_resp.on_hover_text("Reset zoom to 100%").clicked() {
             actions.push(UiAction::ZoomReset);
         }
@@ -355,7 +440,12 @@ pub fn show_url_bar(
         ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
     }
 
-    let right_pad = if show_copy { 84.0 } else { 58.0 };
+    let base_right_pad = if show_copy { 84.0 } else { 58.0 };
+    let right_pad = if show_zoom_pill {
+        base_right_pad + 64.0
+    } else {
+        base_right_pad
+    };
     let text_rect = Rect::from_min_max(
         pos2(pill_rect.left() + 28.0, pill_rect.top() + 6.0),
         pos2(pill_rect.right() - right_pad, pill_rect.bottom() - 6.0),
@@ -484,10 +574,11 @@ pub fn show_url_bar(
         omnibox.open = false;
         let (display, text_color) = if url_draft.is_empty() {
             ("Search or enter URL...".to_owned(), p.text_discarded)
-        } else if config.always_show_full_urls {
-            (url_draft.clone(), p.text_secondary)
         } else {
-            (format_display_url(url_draft), p.text_secondary)
+            (
+                omnibox_display_text(url_draft, config.always_show_full_urls, false),
+                p.text_secondary,
+            )
         };
 
         let mut job = LayoutJob::single_section(
