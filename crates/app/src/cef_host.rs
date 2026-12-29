@@ -2108,16 +2108,17 @@ fn apply_x11_popup_hints(xid: u64, x: i32, y: i32, w: i32, h: i32) {
         );
 
         // 4. WM_NORMAL_HINTS (PPosition | PSize | PMinSize | PMaxSize) + XMoveResizeWindow
+        // Allow dynamic extension popup sizing (Chromium limits: 200x120 .. 800x600).
         let size_hints = XSizeHints {
             flags: (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5),
             x,
             y,
             width: w,
             height: h,
-            min_width: w,
-            min_height: h,
-            max_width: w,
-            max_height: h,
+            min_width: 200,
+            min_height: 120,
+            max_width: 800,
+            max_height: 600,
             width_inc: 0,
             height_inc: 0,
             min_aspect: [0, 0],
@@ -2139,6 +2140,171 @@ fn apply_x11_popup_hints(xid: u64, x: i32, y: i32, w: i32, h: i32) {
         x_move_resize(display, win, x, y, w.max(1) as c_uint, h.max(1) as c_uint);
         x_flush(display);
         libc::dlclose(lib);
+    }
+}
+
+/// Resizes an existing X11 extension popup window dynamically while keeping it within
+/// screen bounds so growing right/down never clips off-screen.
+#[cfg(target_os = "linux")]
+fn resize_x11_popup_window(xid: u64, x: i32, y: i32, w: i32, h: i32) {
+    use std::ffi::{c_int, c_uint, c_ulong, c_void};
+
+    if xid == 0 {
+        return;
+    }
+    let display = cef::get_xdisplay() as *mut c_void;
+    if display.is_null() {
+        return;
+    }
+    type FnMoveResizeWindow =
+        unsafe extern "C" fn(*mut c_void, c_ulong, c_int, c_int, c_uint, c_uint) -> c_int;
+    type FnFlush = unsafe extern "C" fn(*mut c_void) -> c_int;
+    type FnDefaultScreen = unsafe extern "C" fn(*mut c_void) -> c_int;
+    type FnDisplayDim = unsafe extern "C" fn(*mut c_void, c_int) -> c_int;
+
+    unsafe {
+        let lib = libc::dlopen(c"libX11.so.6".as_ptr(), libc::RTLD_LAZY | libc::RTLD_LOCAL);
+        if lib.is_null() {
+            return;
+        }
+        let p_moveresize = libc::dlsym(lib, c"XMoveResizeWindow".as_ptr());
+        let p_flush = libc::dlsym(lib, c"XFlush".as_ptr());
+        let p_screen = libc::dlsym(lib, c"XDefaultScreen".as_ptr());
+        let p_dw = libc::dlsym(lib, c"XDisplayWidth".as_ptr());
+        let p_dh = libc::dlsym(lib, c"XDisplayHeight".as_ptr());
+        if p_moveresize.is_null() || p_flush.is_null() {
+            libc::dlclose(lib);
+            return;
+        }
+        let x_move_resize: FnMoveResizeWindow = std::mem::transmute(p_moveresize);
+        let x_flush: FnFlush = std::mem::transmute(p_flush);
+
+        let (mut cx, mut cy) = (x, y);
+        let mut cw = w.clamp(200, 800);
+        let mut ch = h.clamp(120, 600);
+        if !p_screen.is_null() && !p_dw.is_null() && !p_dh.is_null() {
+            let x_screen: FnDefaultScreen = std::mem::transmute(p_screen);
+            let x_dw: FnDisplayDim = std::mem::transmute(p_dw);
+            let x_dh: FnDisplayDim = std::mem::transmute(p_dh);
+            let scr = x_screen(display);
+            let sw = x_dw(display, scr);
+            let sh = x_dh(display, scr);
+            if sw > 200 && sh > 120 {
+                cw = cw.min((sw - 24).max(200));
+                ch = ch.min((sh - 48).max(120));
+                if cx + cw > sw - 8 {
+                    cx = (sw - cw - 8).max(8);
+                }
+                if cy + ch > sh - 8 {
+                    cy = (sh - ch - 8).max(8);
+                }
+            }
+        }
+        x_move_resize(display, xid as c_ulong, cx, cy, cw as c_uint, ch as c_uint);
+        x_flush(display);
+        libc::dlclose(lib);
+    }
+}
+
+wrap_load_handler! {
+    struct ExtPopupLoadHandler;
+
+    impl LoadHandler {
+        fn on_load_end(
+            &self,
+            _browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            _http_status_code: i32,
+        ) {
+            let Some(frame) = frame else {
+                return;
+            };
+            if frame.is_main() == 0 {
+                return;
+            }
+            let js = r#"(function(){
+                if (window.__shizuExtResizeInstalled) return;
+                window.__shizuExtResizeInstalled = true;
+                let lastW = 0, lastH = 0, raf = 0;
+                const report = () => {
+                    raf = 0;
+                    const de = document.documentElement;
+                    const body = document.body;
+                    const w = Math.ceil(Math.max(de ? de.scrollWidth : 0, body ? body.scrollWidth : 0, 200));
+                    const h = Math.ceil(Math.max(de ? de.scrollHeight : 0, body ? body.scrollHeight : 0, 120));
+                    if (Math.abs(w - lastW) >= 2 || Math.abs(h - lastH) >= 2) {
+                        lastW = w; lastH = h;
+                        console.log('__shizu_ext_resize:' + w + 'x' + h);
+                    }
+                };
+                const schedule = () => { if (!raf) raf = requestAnimationFrame(report); };
+                if (typeof ResizeObserver !== 'undefined') {
+                    const ro = new ResizeObserver(schedule);
+                    if (document.documentElement) ro.observe(document.documentElement);
+                    if (document.body) ro.observe(document.body);
+                }
+                schedule();
+                setTimeout(schedule, 120);
+                setTimeout(schedule, 350);
+            })();"#;
+            let code = CefString::from(js);
+            let url = CefString::from("shizu://ext-resize");
+            frame.execute_java_script(Some(&code), Some(&url), 1);
+        }
+    }
+}
+
+wrap_display_handler! {
+    struct ExtPopupDisplayHandler {
+        shared: SharedState,
+    }
+
+    impl DisplayHandler {
+        fn on_console_message(
+            &self,
+            browser: Option<&mut Browser>,
+            _level: LogSeverity,
+            message: Option<&CefString>,
+            _source: Option<&CefString>,
+            _line: i32,
+        ) -> i32 {
+            let Some(msg) = message.map(|m| m.to_string()) else {
+                return 0;
+            };
+            let Some(dims) = msg.strip_prefix("__shizu_ext_resize:") else {
+                return 0;
+            };
+            let Some((ws, hs)) = dims.split_once('x') else {
+                return 1;
+            };
+            let (Ok(raw_w), Ok(raw_h)) = (ws.trim().parse::<i32>(), hs.trim().parse::<i32>()) else {
+                return 1;
+            };
+            let nw = raw_w.clamp(200, 800);
+            let nh = raw_h.clamp(120, 600);
+            let resize_target = {
+                let mut g = self.shared.inner.lock().unwrap();
+                if let Some((x, y, ow, oh)) = g.ext_popup_bounds {
+                    if (nw - ow).abs() >= 2 || (nh - oh).abs() >= 2 {
+                        g.ext_popup_bounds = Some((x, y, nw, nh));
+                        Some((x, y, nw, nh))
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            };
+            #[cfg(target_os = "linux")]
+            if let (Some(b), Some((x, y, w, h))) = (browser, resize_target) {
+                if let Some(host) = b.host() {
+                    resize_x11_popup_window(host.window_handle() as u64, x, y, w, h);
+                }
+            }
+            #[cfg(not(target_os = "linux"))]
+            let _ = (browser, resize_target);
+            1
+        }
     }
 }
 
@@ -2220,6 +2386,8 @@ wrap_client! {
         life_span: LifeSpanHandler,
         keyboard: KeyboardHandler,
         focus: FocusHandler,
+        load: LoadHandler,
+        display: DisplayHandler,
     }
 
     impl Client {
@@ -2233,6 +2401,14 @@ wrap_client! {
 
         fn focus_handler(&self) -> Option<FocusHandler> {
             Some(self.focus.clone())
+        }
+
+        fn load_handler(&self) -> Option<LoadHandler> {
+            Some(self.load.clone())
+        }
+
+        fn display_handler(&self) -> Option<DisplayHandler> {
+            Some(self.display.clone())
         }
     }
 }
@@ -2789,6 +2965,8 @@ impl CefHost {
             ExtPopupLifeSpanHandler::new(self.shared.clone()),
             ExtPopupKeyboardHandler::new(),
             ExtPopupFocusHandler::new(self.shared.clone()),
+            ExtPopupLoadHandler::new(),
+            ExtPopupDisplayHandler::new(self.shared.clone()),
         );
         let window_info = WindowInfo {
             windowless_rendering_enabled: 0,

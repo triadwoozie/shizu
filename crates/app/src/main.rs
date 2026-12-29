@@ -1543,7 +1543,7 @@ impl BrowserApp {
                             anchor_pos.0,
                             anchor_pos.1,
                             360,
-                            520,
+                            400,
                         );
                     }
                     #[cfg(not(feature = "cef"))]
