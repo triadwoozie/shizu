@@ -157,6 +157,7 @@ struct CefShared {
     view_height: u32,
     scale_factor: f32,
     cached_download_dir: String,
+    cached_ask_where_to_save: bool,
     cached_site_permissions: HashMap<String, HashMap<String, crate::config::PermissionDecision>>,
 }
 
@@ -1566,7 +1567,8 @@ wrap_download_handler! {
             }
 
             if let Some(cb) = callback {
-                if cfg.ask_where_to_save {
+                let ask_where_to_save = self.shared.inner.lock().unwrap().cached_ask_where_to_save;
+                if ask_where_to_save {
                     let cb_clone = cb.clone();
                     std::thread::spawn(move || {
                         if let Some(chosen) = pick_save_file_native(&path_str) {
@@ -2362,6 +2364,7 @@ impl CefHost {
     pub fn update_settings_snapshot(&self, config: &crate::config::UiConfig) {
         let mut guard = self.shared.inner.lock().unwrap();
         guard.cached_download_dir = config.custom_download_dir.clone();
+        guard.cached_ask_where_to_save = config.ask_where_to_save;
         guard.cached_site_permissions = config.site_permissions.clone();
     }
 
