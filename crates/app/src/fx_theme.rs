@@ -213,7 +213,7 @@ fn extract_manifest_from_zip(path: &Path, data: &[u8]) -> Result<Vec<u8>, String
     #[cfg(unix)]
     {
         let out = std::process::Command::new("unzip")
-            .args(["-p"])
+            .args(["-p", "--"])
             .arg(path)
             .arg("manifest.json")
             .output()

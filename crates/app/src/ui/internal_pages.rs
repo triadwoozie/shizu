@@ -218,6 +218,7 @@ pub fn show_internal_page(
     bookmarks: &[Bookmark],
     history: &[HistoryEntry],
     downloads: &[DownloadEntry],
+    credentials: &[crate::storage::SavedCredential],
     page_state: &mut InternalPageState,
     anim: &mut SidebarAnimState,
     invaders: &mut InvadersGame,
@@ -229,7 +230,7 @@ pub fn show_internal_page(
         return;
     }
     if page == InternalPage::Settings {
-        show_settings_page(ui, config, adblock, p, page_state, actions);
+        show_settings_page(ui, config, adblock, p, credentials, page_state, actions);
         return;
     }
     if page == InternalPage::Downloads {

@@ -348,6 +348,7 @@ pub enum UiAction {
     SetAutoDiscardMinutes(u32),
     ToggleDoNotTrack,
     ToggleHttpsFirst,
+    ToggleStrictSiteIsolation,
     SetDownloadDir(String),
     ToggleHardwareAccel,
     ToggleExperimentalWebgpu,
@@ -428,11 +429,8 @@ pub enum UiAction {
     ImportBookmarksHtml,
     ExportBookmarksHtml,
     ImportPasswordsCsv,
-    #[allow(dead_code)]
     DeleteSavedCredential(usize),
-    #[allow(dead_code)]
     CopySavedCredentialUsername(usize),
-    #[allow(dead_code)]
     CopySavedCredentialPassword(usize),
     ConfirmExternalProtocol {
         url: String,

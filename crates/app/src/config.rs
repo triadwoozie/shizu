@@ -695,7 +695,7 @@ impl ExtensionManifestInfo {
 }
 
 /// Minimal zero-dependency SHA-256 implementation for Chromium extension ID derivation.
-fn sha256_bytes(data: &[u8]) -> [u8; 32] {
+pub(crate) fn sha256_bytes(data: &[u8]) -> [u8; 32] {
     const K: [u32; 64] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
         0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -1074,8 +1074,7 @@ fn unpack_zip_to_dir(zip_path: &std::path::Path, dest_dir: &std::path::Path) -> 
     #[cfg(target_os = "linux")]
     {
         if let Ok(out) = std::process::Command::new("unzip")
-            .arg("-q")
-            .arg("-o")
+            .args(["-q", "-o", "--"])
             .arg(zip_path)
             .arg("-d")
             .arg(dest_dir)
@@ -1099,13 +1098,15 @@ fn unpack_zip_to_dir(zip_path: &std::path::Path, dest_dir: &std::path::Path) -> 
     }
     #[cfg(target_os = "windows")]
     {
-        let script = format!(
-            "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
-            zip_path.display().to_string().replace('\'', "''"),
-            dest_dir.display().to_string().replace('\'', "''")
-        );
         let out = std::process::Command::new("powershell")
-            .args(["-NoProfile", "-Command", &script])
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "Expand-Archive -LiteralPath $env:SHIZU_ZIP_PATH -DestinationPath $env:SHIZU_DEST_DIR -Force",
+            ])
+            .env("SHIZU_ZIP_PATH", zip_path)
+            .env("SHIZU_DEST_DIR", dest_dir)
             .output()
             .map_err(|e| format!("Failed to invoke powershell Expand-Archive: {e}"))?;
         if out.status.success() {
@@ -1242,6 +1243,7 @@ pub struct UiConfig {
     pub cosmetic_filtering: bool,
     pub do_not_track: bool,
     pub https_first: bool,
+    pub strict_site_isolation: bool,
     pub custom_download_dir: String,
     pub ask_where_to_save: bool,
     pub hardware_accel: bool,
@@ -1308,6 +1310,7 @@ impl Default for UiConfig {
             cosmetic_filtering: true,
             do_not_track: false,
             https_first: false,
+            strict_site_isolation: false,
             custom_download_dir: String::new(),
             ask_where_to_save: false,
             hardware_accel: true,

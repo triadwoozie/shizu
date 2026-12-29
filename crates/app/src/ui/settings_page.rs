@@ -97,6 +97,7 @@ pub fn show_settings_page(
     config: &UiConfig,
     adblock: &AdblockEngine,
     p: &Palette,
+    credentials: &[crate::storage::SavedCredential],
     page_state: &mut InternalPageState,
     actions: &mut Vec<UiAction>,
 ) {
@@ -252,6 +253,7 @@ pub fn show_settings_page(
                                             config,
                                             adblock,
                                             p,
+                                            credentials,
                                             page_state,
                                             actions,
                                         );
@@ -329,7 +331,7 @@ fn show_search_results(
         };
         if hay.contains(q) || cat.label().to_ascii_lowercase().contains(q) {
             matched += 1;
-            show_selected_category(ui, cat, config, adblock, p, page_state, actions);
+            show_selected_category(ui, cat, config, adblock, p, &[], page_state, actions);
             ui.add_space(20.0);
         }
     }
@@ -355,6 +357,7 @@ fn show_selected_category(
     config: &UiConfig,
     adblock: &AdblockEngine,
     p: &Palette,
+    credentials: &[crate::storage::SavedCredential],
     page_state: &mut InternalPageState,
     actions: &mut Vec<UiAction>,
 ) {
@@ -371,7 +374,9 @@ fn show_selected_category(
         SettingsCategory::Profiles => show_cat_profiles(ui, p, page_state, actions),
         SettingsCategory::Appearance => show_cat_appearance(ui, config, p, actions),
         SettingsCategory::Shields => show_cat_shields(ui, config, adblock, p, page_state, actions),
-        SettingsCategory::Privacy => show_cat_privacy(ui, config, p, page_state, actions),
+        SettingsCategory::Privacy => {
+            show_cat_privacy(ui, config, p, credentials, page_state, actions)
+        }
         SettingsCategory::SearchEngine => show_cat_search(ui, config, p, page_state, actions),
         SettingsCategory::Extensions => show_cat_extensions(ui, config, p, page_state, actions),
         SettingsCategory::Downloads => show_cat_downloads(ui, config, p, page_state, actions),
@@ -1528,6 +1533,7 @@ fn show_cat_privacy(
     ui: &mut Ui,
     config: &UiConfig,
     p: &Palette,
+    credentials: &[crate::storage::SavedCredential],
     page_state: &mut InternalPageState,
     actions: &mut Vec<UiAction>,
 ) {
@@ -1553,6 +1559,19 @@ fn show_cat_privacy(
             |ui| {
                 if pill_toggle(ui, p, "tog_dnt", config.do_not_track).clicked() {
                     actions.push(UiAction::ToggleDoNotTrack);
+                }
+            },
+        );
+        row_divider(ui, p);
+
+        settings_row(
+            ui,
+            p,
+            "Strict site isolation (restart required)",
+            Some("Keep each origin in its own renderer process (--site-per-process). Stronger isolation, higher RAM."),
+            |ui| {
+                if pill_toggle(ui, p, "tog_site_iso", config.strict_site_isolation).clicked() {
+                    actions.push(UiAction::ToggleStrictSiteIsolation);
                 }
             },
         );
@@ -1605,13 +1624,33 @@ fn show_cat_privacy(
             ui,
             p,
             "Passwords (local vault)",
-            Some("Import CSV (Chrome/Firefox). Stored locally (0600); prefer Bitwarden/1Password extensions for production."),
+            Some("Import CSV (Chrome/Firefox). Stored locally (0600, unencrypted JSON); prefer Bitwarden/1Password extensions for production."),
             |ui| {
                 if action_button(ui, p, "Import CSV", false).clicked() {
                     actions.push(UiAction::ImportPasswordsCsv);
                 }
             },
         );
+        for (idx, cred) in credentials.iter().enumerate() {
+            row_divider(ui, p);
+            let title = if cred.origin.is_empty() {
+                cred.username.as_str()
+            } else {
+                cred.origin.as_str()
+            };
+            let sub = format!("{}  •  ••••••••", cred.username);
+            settings_row(ui, p, title, Some(&sub), |ui| {
+                if action_button(ui, p, "User", false).clicked() {
+                    actions.push(UiAction::CopySavedCredentialUsername(idx));
+                }
+                if action_button(ui, p, "Pass", false).clicked() {
+                    actions.push(UiAction::CopySavedCredentialPassword(idx));
+                }
+                if action_button(ui, p, "Delete", true).clicked() {
+                    actions.push(UiAction::DeleteSavedCredential(idx));
+                }
+            });
+        }
         row_divider(ui, p);
 
         settings_row(

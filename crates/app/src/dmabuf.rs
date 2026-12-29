@@ -34,6 +34,7 @@ impl DmabufFrame {
         if raw_fd < 0 || width == 0 || height == 0 {
             return None;
         }
+        // SAFETY: `raw_fd` is validated non-negative and borrowed from CEF's `OnAcceleratedPaint`.
         let dup_fd = unsafe { libc::dup(raw_fd) };
         if dup_fd < 0 {
             return None;
@@ -44,6 +45,7 @@ impl DmabufFrame {
             stride,
             offset,
             modifier,
+            // SAFETY: `dup_fd` is a fresh unique fd returned by `libc::dup` above.
             fd: unsafe { OwnedFd::from_raw_fd(dup_fd) },
         })
     }

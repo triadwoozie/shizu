@@ -8,6 +8,7 @@ mod autocomplete;
 mod config;
 mod favicons;
 mod fx_theme;
+mod ipc;
 mod platform;
 mod retro_audio;
 mod storage;
@@ -44,7 +45,9 @@ use egui_winit::winit::window::{CursorGrabMode, Fullscreen, Icon, Window, Window
 use cef_host::{cef_modifiers, winit_key_to_vk, AppEvent, CefHost};
 #[cfg(not(feature = "cef"))]
 #[derive(Clone, Debug)]
-enum AppEvent {}
+enum AppEvent {
+    IpcWake,
+}
 
 use autocomplete::OmniboxState;
 use config::{SearchEngine, StartupBehavior, TabLayout, UiConfig};
@@ -230,6 +233,8 @@ struct BrowserApp {
     crashed_tabs: HashMap<TabId, String>,
     credentials: Vec<storage::SavedCredential>,
     settings_dirty_since: Option<Instant>,
+    #[cfg(unix)]
+    ipc_server: Option<ipc::IpcServer>,
     external_protocol_url: Option<String>,
 
     viewport_rect: Rect,
@@ -507,7 +512,7 @@ impl BrowserApp {
             egui_state: None,
             window: None,
             modifiers: ModifiersState::empty(),
-            proxy,
+            proxy: proxy.clone(),
             state,
             adblock,
             config,
@@ -545,6 +550,14 @@ impl BrowserApp {
             crashed_tabs: HashMap::new(),
             credentials: storage::load_credentials(),
             settings_dirty_since: None,
+            #[cfg(unix)]
+            ipc_server: {
+                let ipc_proxy = proxy.clone();
+                let sock = ipc::socket_path(storage::active_profile_id());
+                ipc::IpcServer::bind(sock, move || {
+                    let _ = ipc_proxy.send_event(AppEvent::IpcWake);
+                })
+            },
             external_protocol_url: None,
             viewport_rect: Rect::NOTHING,
             pointer_pos: (0.0, 0.0),
@@ -1789,6 +1802,10 @@ impl BrowserApp {
                     self.config.https_first = !self.config.https_first;
                     save_settings(&self.config);
                 }
+                UiAction::ToggleStrictSiteIsolation => {
+                    self.config.strict_site_isolation = !self.config.strict_site_isolation;
+                    save_settings(&self.config);
+                }
                 UiAction::SetDownloadDir(dir) => {
                     self.config.custom_download_dir = dir;
                     save_settings(&self.config);
@@ -2403,8 +2420,8 @@ impl BrowserApp {
                     if let Some(tab) = self.state.active_tab_id().and_then(|id| self.state.tab(id)) {
                         let url = tab.url.clone();
                         if url.starts_with("http://") || url.starts_with("https://") {
-                            let _ = std::process::Command::new("mpv")
-                                .args(["--hwdec=auto", "--demuxer-max-bytes=10M", &url])
+                            let _ = std::process::Command::new(crate::platform::DEFAULT_MPV_BIN)
+                                .args(["--hwdec=auto", "--demuxer-max-bytes=10M", "--", &url])
                                 .spawn();
                         }
                     }
@@ -2480,15 +2497,20 @@ impl BrowserApp {
                 }
                 UiAction::ConfirmExternalProtocol { url, allow } => {
                     self.external_protocol_url = None;
-                    if allow {
+                    let safe = !url.is_empty()
+                        && url.len() <= ipc::MAX_IPC_URL_BYTES
+                        && !url.bytes().any(|b| b.is_ascii_control());
+                    if allow && safe {
                         #[cfg(target_os = "linux")]
                         let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
                         #[cfg(target_os = "macos")]
                         let _ = std::process::Command::new("open").arg(&url).spawn();
                         #[cfg(target_os = "windows")]
-                        let _ = std::process::Command::new("cmd")
-                            .args(["/C", "start", "", &url])
-                            .spawn();
+                        if !url.contains('"') {
+                            let _ = std::process::Command::new("rundll32")
+                                .args(["url.dll,FileProtocolHandler", &url])
+                                .spawn();
+                        }
                     }
                 }
                 UiAction::ContextSaveImage(src_url) => {
@@ -3239,6 +3261,30 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
                     window.request_redraw();
                 }
             }
+            AppEvent::IpcWake => {
+                #[cfg(unix)]
+                let urls = self
+                    .ipc_server
+                    .as_ref()
+                    .map(ipc::IpcServer::drain_urls)
+                    .unwrap_or_default();
+                #[cfg(not(unix))]
+                let urls: Vec<String> = Vec::new();
+                if !urls.is_empty() {
+                    let ws = self.state.active_workspace_id();
+                    for url in urls {
+                        let title = display_title_from_url(&url);
+                        self.state.open_tab(ws, title, url, true);
+                    }
+                    self.sync_url_draft();
+                    self.activate_cef_for_current_tab();
+                    self.persist_session();
+                    if let Some(window) = &self.window {
+                        window.focus_window();
+                        window.request_redraw();
+                    }
+                }
+            }
         }
     }
 
@@ -3468,6 +3514,7 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
                         &self.bookmarks,
                         &self.history,
                         &self.downloads,
+                        &self.credentials,
                         &mut self.page_state,
                         &mut self.anim,
                         &mut self.invaders,
@@ -4069,6 +4116,25 @@ fn main() {
     #[cfg(feature = "cef")]
     if let Some(exit_code) = cef_host::try_execute_subprocess() {
         std::process::exit(exit_code);
+    }
+
+    #[cfg(unix)]
+    {
+        let cli_url = std::env::args().skip(1).find_map(|arg| {
+            if let Some(u) = arg.strip_prefix("--url=") {
+                ipc::validate_ipc_url(u)
+            } else if !arg.starts_with('-') {
+                ipc::validate_ipc_url(&arg)
+            } else {
+                None
+            }
+        });
+        if let Some(url) = cli_url {
+            let sock = ipc::socket_path(storage::active_profile_id());
+            if ipc::try_forward_to_existing(&sock, &url) {
+                return;
+            }
+        }
     }
 
     let event_loop = EventLoop::<AppEvent>::with_user_event()

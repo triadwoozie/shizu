@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Shizu
+GenericName=Web Browser
+Comment=Resource-conscious desktop browser built in Rust
+Exec=shizu %u
+Icon=shizu
+Terminal=false
+Type=Application
+Categories=Network;WebBrowser;
+MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+StartupWMClass=shizu

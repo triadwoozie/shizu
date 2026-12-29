@@ -1,7 +1,6 @@
-//! Zero-blocking app & CEF runtime updater modeled after Telekinesis's update state machine.
-//! Uses HTTPS-only `curl` on a background thread so builds stay offline-safe with zero new crates.
+//! Zero-blocking app & CEF runtime updater using in-process `ureq` HTTPS (rustls)
+//! on a background thread with zero external `curl` spawning.
 
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 pub const CURRENT_APP_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -100,29 +99,40 @@ impl UpdaterHandle {
     }
 }
 
-fn curl_get_https(url: &str, accept: &str) -> Result<String, String> {
-    let out = Command::new("curl")
-        .args([
-            "-fsSL",
-            "--proto",
-            "=https",
-            "--connect-timeout",
-            "8",
-            "--max-time",
-            "20",
-            "-H",
-            &format!("Accept: {accept}"),
-            "-H",
-            &format!("User-Agent: Shizu/{CURRENT_APP_VERSION}"),
-            url,
-        ])
-        .output()
-        .map_err(|e| format!("curl unavailable: {e}"))?;
-    if !out.status.success() {
-        let code = out.status.code().unwrap_or(-1);
-        return Err(format!("HTTP error (exit {code})"));
+/// Verifies `bytes` against an expected hexadecimal SHA-256 digest (constant-length comparison).
+#[allow(dead_code)]
+#[must_use]
+pub fn verify_sha256_hex(bytes: &[u8], expected_hex: &str) -> bool {
+    let expected = expected_hex.trim();
+    if expected.len() != 64 {
+        return false;
     }
-    String::from_utf8(out.stdout).map_err(|e| format!("invalid UTF-8: {e}"))
+    let digest = crate::config::sha256_bytes(bytes);
+    let mut actual_hex = String::with_capacity(64);
+    for b in digest {
+        use std::fmt::Write;
+        let _ = write!(&mut actual_hex, "{b:02x}");
+    }
+    actual_hex.eq_ignore_ascii_case(expected)
+}
+
+fn curl_get_https(url: &str, accept: &str) -> Result<String, String> {
+    if !url.starts_with("https://") {
+        return Err("refusing non-HTTPS URL".to_owned());
+    }
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(std::time::Duration::from_secs(20)))
+        .build()
+        .into();
+    let mut resp = agent
+        .get(url)
+        .header("Accept", accept)
+        .header("User-Agent", &format!("Shizu/{CURRENT_APP_VERSION}"))
+        .call()
+        .map_err(|e| format!("HTTP error: {e}"))?;
+    resp.body_mut()
+        .read_to_string()
+        .map_err(|e| format!("read error: {e}"))
 }
 
 fn fetch_app_update() -> UpdateStatus {
@@ -274,5 +284,14 @@ mod tests {
             url,
             "https://cef-builds.spotifycdn.com/cef_binary_159.0.3_linux64.tar.bz2"
         );
+    }
+
+    #[test]
+    fn verify_sha256_hex_checks_digest_and_rejects_bad_input() {
+        let expected = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
+        assert!(verify_sha256_hex(b"hello", expected));
+        assert!(verify_sha256_hex(b"hello", &expected.to_ascii_uppercase()));
+        assert!(!verify_sha256_hex(b"hellO", expected));
+        assert!(!verify_sha256_hex(b"hello", "short"));
     }
 }

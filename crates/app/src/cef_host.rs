@@ -22,6 +22,7 @@ use egui_winit::winit::keyboard::{Key, ModifiersState, NamedKey};
 #[derive(Clone, Debug)]
 pub enum AppEvent {
     CefDirty,
+    IpcWake,
 }
 
 /// Pixel-clamped dirty rectangle from CEF `on_paint`.
@@ -207,11 +208,15 @@ wrap_app! {
         ) {
             if let Some(cmd) = command_line {
                 let cfg = crate::storage::load_settings();
-                cmd.append_switch(Some(&CefString::from("process-per-site")));
-                cmd.append_switch_with_value(
-                    Some(&CefString::from("renderer-process-limit")),
-                    Some(&CefString::from("4")),
-                );
+                if cfg.strict_site_isolation {
+                    cmd.append_switch(Some(&CefString::from("site-per-process")));
+                } else {
+                    cmd.append_switch(Some(&CefString::from("process-per-site")));
+                    cmd.append_switch_with_value(
+                        Some(&CefString::from("renderer-process-limit")),
+                        Some(&CefString::from("4")),
+                    );
+                }
                 for sw in [
                     "disable-background-networking",
                     "disable-breakpad",
@@ -1350,34 +1355,41 @@ wrap_request_handler! {
             _browser: Option<&mut Browser>,
             _frame: Option<&mut Frame>,
             request: Option<&mut Request>,
-            _user_gesture: i32,
-            _is_redirect: i32,
+            user_gesture: i32,
+            is_redirect: i32,
         ) -> i32 {
             if let Some(req) = request {
                 let url = CefString::from(&req.url()).to_string();
                 let lower = url.to_ascii_lowercase();
                 if lower.starts_with("shizu://mpv-play?url=") {
-                    let encoded = &url["shizu://mpv-play?url=".len()..];
-                    let decoded = percent_decode(encoded);
-                    if let Some(target) = resolve_mpv_target_url(&decoded, "") {
-                        if let Err(err) = std::process::Command::new(crate::platform::DEFAULT_MPV_BIN)
-                            .args(["--hwdec=auto", "--demuxer-max-bytes=10M", &target])
-                            .spawn()
+                    if user_gesture != 0 && is_redirect == 0 {
+                        let encoded = &url["shizu://mpv-play?url=".len()..];
+                        let decoded = percent_decode(encoded);
+                        if let Some(target) = resolve_mpv_target_url(&decoded, "")
+                            .and_then(|t| crate::ipc::validate_ipc_url(&t))
                         {
-                            eprintln!("mpv launch failed (is `mpv` installed?): {err}");
+                            self.shared
+                                .inner
+                                .lock()
+                                .unwrap()
+                                .pending_external_protocols
+                                .push(target);
+                            let _ = self.shared.proxy.send_event(AppEvent::CefDirty);
                         }
                     }
                     return 1;
                 }
                 if lower.starts_with("shizu://install-ext/") {
-                    if let Some(id) = crate::config::extract_webstore_extension_id(&url) {
-                        self.shared
-                            .inner
-                            .lock()
-                            .unwrap()
-                            .pending_webstore_installs
-                            .push(id);
-                        let _ = self.shared.proxy.send_event(AppEvent::CefDirty);
+                    if user_gesture != 0 && is_redirect == 0 {
+                        if let Some(id) = crate::config::extract_webstore_extension_id(&url) {
+                            self.shared
+                                .inner
+                                .lock()
+                                .unwrap()
+                                .pending_webstore_installs
+                                .push(id);
+                            let _ = self.shared.proxy.send_event(AppEvent::CefDirty);
+                        }
                     }
                     return 1;
                 }
@@ -2517,10 +2529,15 @@ impl CefHost {
 
         let args = Args::new();
         let mut app = BrowserCefApp::new();
+        let allow_no_sandbox = std::env::args().any(|a| a == "--no-sandbox")
+            || std::env::var("SHIZU_NO_SANDBOX").is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+        if allow_no_sandbox {
+            eprintln!("[shizu security] WARNING: Chromium sandbox disabled via --no-sandbox/SHIZU_NO_SANDBOX=1");
+        }
         let settings = Settings {
             windowless_rendering_enabled: 1,
             multi_threaded_message_loop: 1,
-            no_sandbox: 1,
+            no_sandbox: i32::from(allow_no_sandbox),
             persist_session_cookies: 1,
             root_cache_path: CefString::from(profile_str.as_str()),
             cache_path: CefString::from(profile_str.as_str()),
