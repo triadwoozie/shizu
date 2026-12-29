@@ -1255,6 +1255,8 @@ pub struct UiConfig {
     pub disabled_extensions: Vec<String>,
     pub site_permissions: HashMap<String, HashMap<String, PermissionDecision>>,
     pub site_zoom: HashMap<String, i32>,
+    #[serde(default)]
+    pub custom_adblock_rules: Vec<String>,
 }
 
 impl Default for UiConfig {
@@ -1322,6 +1324,7 @@ impl Default for UiConfig {
             disabled_extensions: Vec::new(),
             site_permissions: HashMap::new(),
             site_zoom: HashMap::new(),
+            custom_adblock_rules: Vec::new(),
         }
     }
 }

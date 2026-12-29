@@ -1527,6 +1527,39 @@ fn show_cat_shields(
             });
         }
     });
+
+    ui.add_space(12.0);
+    settings_card(ui, p, |ui| {
+        settings_row(
+            ui,
+            p,
+            "Custom filter rules",
+            Some("Supports ||domain^, @@||domain^, or URL substrings"),
+            |ui| {
+                if action_button(ui, p, "Add", false).clicked() {
+                    let rule = page_state.new_custom_adblock_rule.trim().to_owned();
+                    if !rule.is_empty() {
+                        actions.push(UiAction::AddCustomAdblockRule(rule));
+                        page_state.new_custom_adblock_rule.clear();
+                    }
+                }
+                ui.add_space(6.0);
+                ui.add(
+                    TextEdit::singleline(&mut page_state.new_custom_adblock_rule)
+                        .hint_text("||ads.example.com^")
+                        .desired_width(180.0),
+                );
+            },
+        );
+        for (idx, rule) in config.custom_adblock_rules.iter().enumerate() {
+            row_divider(ui, p);
+            settings_row(ui, p, rule, None, |ui| {
+                if action_button(ui, p, "Remove", false).clicked() {
+                    actions.push(UiAction::RemoveCustomAdblockRule(idx));
+                }
+            });
+        }
+    });
 }
 
 fn show_cat_privacy(
@@ -1624,13 +1657,61 @@ fn show_cat_privacy(
             ui,
             p,
             "Passwords (local vault)",
-            Some("Import CSV (Chrome/Firefox). Stored locally (0600, unencrypted JSON); prefer Bitwarden/1Password extensions for production."),
+            Some(if page_state.vault_encrypted {
+                if page_state.vault_locked {
+                    "Encrypted (PBKDF2-HMAC-SHA256 + AES-256-GCM) — locked"
+                } else {
+                    "Encrypted (PBKDF2-HMAC-SHA256 + AES-256-GCM) — unlocked"
+                }
+            } else {
+                "Import CSV (Chrome/Firefox). Set a master password below to encrypt credentials.json."
+            }),
             |ui| {
                 if action_button(ui, p, "Import CSV", false).clicked() {
                     actions.push(UiAction::ImportPasswordsCsv);
                 }
             },
         );
+        row_divider(ui, p);
+        let status_opt = (!page_state.vault_status.is_empty())
+            .then_some(page_state.vault_status.as_str());
+        if page_state.vault_encrypted && !page_state.vault_locked {
+            settings_row(ui, p, "Vault unlocked", status_opt, |ui| {
+                if action_button(ui, p, "Lock vault", false).clicked() {
+                    actions.push(UiAction::LockVault);
+                }
+            });
+        } else {
+            let label = if page_state.vault_locked {
+                "Unlock vault"
+            } else {
+                "Encrypt vault"
+            };
+            settings_row(ui, p, label, status_opt, |ui| {
+                let btn_label = if page_state.vault_locked {
+                    "Unlock"
+                } else {
+                    "Encrypt"
+                };
+                if action_button(ui, p, btn_label, false).clicked() {
+                    let pw = std::mem::take(&mut page_state.vault_password_draft);
+                    if !pw.is_empty() {
+                        if page_state.vault_locked {
+                            actions.push(UiAction::UnlockVault(pw));
+                        } else {
+                            actions.push(UiAction::EncryptVault(pw));
+                        }
+                    }
+                }
+                ui.add_space(6.0);
+                ui.add(
+                    TextEdit::singleline(&mut page_state.vault_password_draft)
+                        .password(true)
+                        .hint_text("Master password")
+                        .desired_width(150.0),
+                );
+            });
+        }
         for (idx, cred) in credentials.iter().enumerate() {
             row_divider(ui, p);
             let title = if cred.origin.is_empty() {

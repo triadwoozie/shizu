@@ -120,3 +120,19 @@ fn empty_source_url_post_beacons_and_subdomains_are_hardened() {
         .should_block("https://ad.doubleclick.net/ad.js", "https://sub.example.com/page", "script")
         .blocked);
 }
+
+#[test]
+fn custom_rules_block_allow_and_ignore_comments() {
+    let engine = AdblockEngine::new_empty();
+    engine.set_custom_rules(&[
+        "! comment line".to_owned(),
+        "@@||safe.ads.example^".to_owned(),
+        "||ads.example^".to_owned(),
+        "tracking-pixel".to_owned(),
+    ]);
+    assert!(engine.should_block_bool("https://ads.example/banner.js", "https://site.test", "script", "GET"));
+    assert!(engine.should_block_bool("https://sub.ads.example/a.js", "https://site.test", "script", "GET"));
+    assert!(!engine.should_block_bool("https://safe.ads.example/ok.js", "https://site.test", "script", "GET"));
+    assert!(engine.should_block_bool("https://cdn.test/tracking-pixel.png", "https://site.test", "image", "GET"));
+    assert!(!engine.should_block_bool("https://normal.test/app.js", "https://site.test", "script", "GET"));
+}

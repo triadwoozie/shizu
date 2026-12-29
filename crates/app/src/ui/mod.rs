@@ -432,6 +432,11 @@ pub enum UiAction {
     DeleteSavedCredential(usize),
     CopySavedCredentialUsername(usize),
     CopySavedCredentialPassword(usize),
+    AddCustomAdblockRule(String),
+    RemoveCustomAdblockRule(usize),
+    EncryptVault(String),
+    UnlockVault(String),
+    LockVault,
     ConfirmExternalProtocol {
         url: String,
         allow: bool,

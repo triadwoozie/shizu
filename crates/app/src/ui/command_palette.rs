@@ -56,6 +56,43 @@ fn contains_ascii_icase(haystack: &str, needle_lower: &str) -> bool {
         .any(|w| w.iter().zip(nb).all(|(a, b)| a.to_ascii_lowercase() == *b))
 }
 
+/// Zero-allocation subsequence fuzzy matcher scoring prefix, word-boundary, and consecutive hits.
+#[must_use]
+pub(crate) fn fuzzy_score(haystack: &str, needle_lower: &str) -> Option<i32> {
+    if needle_lower.is_empty() {
+        return Some(0);
+    }
+    let hb = haystack.as_bytes();
+    let nb = needle_lower.as_bytes();
+    if hb.len() < nb.len() {
+        return None;
+    }
+    if contains_ascii_icase(haystack, needle_lower) {
+        let starts = hb[..nb.len()].eq_ignore_ascii_case(nb);
+        return Some(if starts { 300 } else { 200 } - (hb.len().min(100) as i32));
+    }
+    let mut score = 0i32;
+    let mut ni = 0usize;
+    let mut last_match: Option<usize> = None;
+    for (hi, &ch) in hb.iter().enumerate() {
+        if ni >= nb.len() {
+            break;
+        }
+        if ch.to_ascii_lowercase() == nb[ni] {
+            score += 10;
+            if hi == 0 || matches!(hb[hi - 1], b' ' | b'-' | b'_' | b'/' | b'.' | b':') {
+                score += 15;
+            }
+            if last_match == Some(hi.saturating_sub(1)) {
+                score += 12;
+            }
+            last_match = Some(hi);
+            ni += 1;
+        }
+    }
+    (ni == nb.len()).then_some(score - (hb.len().min(60) as i32 / 2))
+}
+
 fn truncate_ellipsis(s: &str, max_chars: usize) -> std::borrow::Cow<'_, str> {
     if s.chars().count() <= max_chars {
         return std::borrow::Cow::Borrowed(s);
@@ -70,46 +107,60 @@ fn truncate_ellipsis(s: &str, max_chars: usize) -> std::borrow::Cow<'_, str> {
 fn build_entries(state: &BrowserState, query: &str) -> Vec<PaletteEntry> {
     const MAX_ENTRIES: usize = 12;
     let q = query.trim().to_ascii_lowercase();
-    let matches = |label: &str, detail: &str| {
-        q.is_empty() || contains_ascii_icase(label, &q) || contains_ascii_icase(detail, &q)
+    let score_pair = |label: &str, detail: &str| -> Option<i32> {
+        if q.is_empty() {
+            return Some(0);
+        }
+        let s1 = fuzzy_score(label, &q);
+        let s2 = fuzzy_score(detail, &q).map(|s| s - 20);
+        match (s1, s2) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        }
     };
 
-    let mut entries = Vec::with_capacity(MAX_ENTRIES);
+    let mut scored: Vec<(i32, PaletteEntry)> = Vec::new();
 
-    // Open tabs (filter before allocating; stop at MAX_ENTRIES).
+    // Open tabs
     for tab in state.tabs() {
-        if entries.len() >= MAX_ENTRIES {
-            return entries;
-        }
         let label_ref = if tab.title.is_empty() {
             tab.url.as_str()
         } else {
             tab.title.as_str()
         };
-        if matches(label_ref, tab.url.as_str()) {
-            entries.push(PaletteEntry {
-                kind: "TAB",
-                label: label_ref.to_owned(),
-                detail: tab.url.clone(),
-                action: UiAction::ActivateTab(tab.id),
-            });
+        if let Some(sc) = score_pair(label_ref, tab.url.as_str()) {
+            scored.push((
+                sc + 5, // slight preference for already-open tabs
+                PaletteEntry {
+                    kind: "TAB",
+                    label: label_ref.to_owned(),
+                    detail: tab.url.clone(),
+                    action: UiAction::ActivateTab(tab.id),
+                },
+            ));
         }
     }
 
     // Workspaces
     for ws in state.workspaces() {
-        if entries.len() >= MAX_ENTRIES {
-            return entries;
-        }
         let (live, total) = state.workspace_tab_counts(ws.id);
         let exempt = if ws.exempt_from_discard { " · kept" } else { "" };
-        if q.is_empty() || contains_ascii_icase(&ws.name, &q) {
-            entries.push(PaletteEntry {
-                kind: "WS",
-                label: format!("Switch to workspace: {}", ws.name),
-                detail: format!("{live}/{total} live{exempt}"),
-                action: UiAction::SwitchWorkspace(ws.id),
-            });
+        if let Some(sc) = if q.is_empty() {
+            Some(0)
+        } else {
+            fuzzy_score(&ws.name, &q)
+        } {
+            scored.push((
+                sc + 2,
+                PaletteEntry {
+                    kind: "WS",
+                    label: format!("Switch to workspace: {}", ws.name),
+                    detail: format!("{live}/{total} live{exempt}"),
+                    action: UiAction::SwitchWorkspace(ws.id),
+                },
+            ));
         }
     }
 
@@ -257,18 +308,23 @@ fn build_entries(state: &BrowserState, query: &str) -> Vec<PaletteEntry> {
     ];
 
     for (kind, label, detail, action) in static_actions {
-        if matches(&label, &detail) {
-            entries.push(PaletteEntry {
-                kind,
-                label,
-                detail,
-                action,
-            });
+        if let Some(sc) = score_pair(&label, &detail) {
+            scored.push((
+                sc,
+                PaletteEntry {
+                    kind,
+                    label,
+                    detail,
+                    action,
+                },
+            ));
         }
     }
 
-    entries.truncate(12);
-    entries
+    if !q.is_empty() {
+        scored.sort_by(|a, b| b.0.cmp(&a.0));
+    }
+    scored.into_iter().take(MAX_ENTRIES).map(|(_, e)| e).collect()
 }
 
 /// Renders the centered command palette modal if `palette.open` is `true`.
@@ -415,4 +471,19 @@ pub fn show_command_palette(
                     }
                 });
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fuzzy_score;
+
+    #[test]
+    fn fuzzy_score_ranks_prefix_above_substring_above_subsequence() {
+        let prefix = fuzzy_score("Settings", "set").unwrap();
+        let substr = fuzzy_score("Reset Settings", "set").unwrap();
+        let subseq = fuzzy_score("Save Page as PDF", "spdf").unwrap();
+        assert!(prefix > substr);
+        assert!(substr > subseq);
+        assert!(fuzzy_score("Bookmarks", "xyz").is_none());
+    }
 }

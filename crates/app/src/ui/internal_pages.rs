@@ -166,6 +166,11 @@ pub struct InternalPageState {
     pub clear_favicons: bool,
     pub clear_cef_cache: bool,
     pub clear_time_range: crate::storage::ClearDataTimeRange,
+    pub new_custom_adblock_rule: String,
+    pub vault_password_draft: String,
+    pub vault_status: String,
+    pub vault_encrypted: bool,
+    pub vault_locked: bool,
     pub reset_confirm: bool,
 }
 
@@ -201,6 +206,11 @@ impl Default for InternalPageState {
             clear_favicons: false,
             clear_cef_cache: false,
             clear_time_range: crate::storage::ClearDataTimeRange::AllTime,
+            new_custom_adblock_rule: String::new(),
+            vault_password_draft: String::new(),
+            vault_status: String::new(),
+            vault_encrypted: false,
+            vault_locked: false,
             reset_confirm: false,
         }
     }

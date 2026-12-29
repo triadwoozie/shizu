@@ -241,6 +241,7 @@ struct BrowserApp {
     auth_prompt: Option<AuthPromptPopup>,
     crashed_tabs: HashMap<TabId, String>,
     credentials: Vec<storage::SavedCredential>,
+    vault_password: Option<zeroize::Zeroizing<String>>,
     settings_dirty_since: Option<Instant>,
     #[cfg(unix)]
     ipc_server: Option<ipc::IpcServer>,
@@ -497,6 +498,13 @@ impl BrowserApp {
             anim.site_info_open = true;
         }
         let mut page_state = InternalPageState::default();
+        let cred_path = storage::profile_data_dir().join("credentials.json");
+        if let Ok(raw) = std::fs::read_to_string(&cred_path) {
+            if vault::is_encrypted_vault(&raw) {
+                page_state.vault_encrypted = true;
+                page_state.vault_locked = true;
+            }
+        }
         if let Some(sec) = cli.settings_section.as_deref() {
             page_state.settings_category = match sec.to_ascii_lowercase().as_str() {
                 "appearance" => ui::settings_page::SettingsCategory::Appearance,
@@ -557,7 +565,16 @@ impl BrowserApp {
             cert_error: None,
             auth_prompt: None,
             crashed_tabs: HashMap::new(),
-            credentials: storage::load_credentials(),
+            credentials: {
+                let cred_path = storage::profile_data_dir().join("credentials.json");
+                let raw = std::fs::read_to_string(&cred_path).unwrap_or_default();
+                if vault::is_encrypted_vault(&raw) {
+                    Vec::new()
+                } else {
+                    storage::load_credentials()
+                }
+            },
+            vault_password: None,
             settings_dirty_since: None,
             #[cfg(unix)]
             ipc_server: {
@@ -2484,14 +2501,14 @@ impl BrowserApp {
                                     self.credentials.push(cred);
                                 }
                             }
-                            storage::save_credentials(&self.credentials);
+                            self.persist_credentials();
                         }
                     }
                 }
                 UiAction::DeleteSavedCredential(idx) => {
                     if idx < self.credentials.len() {
                         self.credentials.remove(idx);
-                        storage::save_credentials(&self.credentials);
+                        self.persist_credentials();
                     }
                 }
                 UiAction::CopySavedCredentialUsername(idx) => {
@@ -2502,6 +2519,70 @@ impl BrowserApp {
                 UiAction::CopySavedCredentialPassword(idx) => {
                     if let Some(c) = self.credentials.get(idx) {
                         self.egui_ctx.copy_text(c.password.clone());
+                    }
+                }
+                UiAction::AddCustomAdblockRule(rule) => {
+                    let trimmed = rule.trim().to_owned();
+                    if !trimmed.is_empty() && !self.config.custom_adblock_rules.contains(&trimmed) {
+                        self.config.custom_adblock_rules.push(trimmed);
+                        self.adblock.set_custom_rules(&self.config.custom_adblock_rules);
+                        save_settings(&self.config);
+                    }
+                }
+                UiAction::RemoveCustomAdblockRule(idx) => {
+                    if idx < self.config.custom_adblock_rules.len() {
+                        self.config.custom_adblock_rules.remove(idx);
+                        self.adblock.set_custom_rules(&self.config.custom_adblock_rules);
+                        save_settings(&self.config);
+                    }
+                }
+                UiAction::EncryptVault(pw) => {
+                    let cred_path = storage::profile_data_dir().join("credentials.json");
+                    if let Ok(plain) = serde_json::to_vec(&self.credentials) {
+                        match vault::seal_bytes(&plain, &pw, vault::DEFAULT_KDF_ITERS)
+                            .and_then(|v| vault::write_vault_file(&cred_path, &v))
+                        {
+                            Ok(()) => {
+                                self.vault_password = Some(zeroize::Zeroizing::new(pw));
+                                self.page_state.vault_encrypted = true;
+                                self.page_state.vault_locked = false;
+                                self.page_state.vault_status = "Vault encrypted".to_owned();
+                            }
+                            Err(err) => {
+                                self.page_state.vault_status = format!("Encrypt failed: {err}");
+                            }
+                        }
+                    }
+                }
+                UiAction::UnlockVault(pw) => {
+                    let cred_path = storage::profile_data_dir().join("credentials.json");
+                    let raw = std::fs::read_to_string(&cred_path).unwrap_or_default();
+                    let parsed = serde_json::from_str::<vault::EncryptedVault>(&raw)
+                        .map_err(|e| format!("corrupt vault: {e}"));
+                    match parsed
+                        .and_then(|v| vault::open_bytes(&v, &pw))
+                        .and_then(|plain| {
+                            serde_json::from_slice::<Vec<storage::SavedCredential>>(&plain)
+                                .map_err(|e| format!("invalid credentials JSON: {e}"))
+                        }) {
+                        Ok(creds) => {
+                            self.credentials = creds;
+                            self.vault_password = Some(zeroize::Zeroizing::new(pw));
+                            self.page_state.vault_encrypted = true;
+                            self.page_state.vault_locked = false;
+                            self.page_state.vault_status = "Unlocked".to_owned();
+                        }
+                        Err(err) => {
+                            self.page_state.vault_status = err;
+                        }
+                    }
+                }
+                UiAction::LockVault => {
+                    if self.page_state.vault_encrypted {
+                        self.credentials.clear();
+                        self.vault_password = None;
+                        self.page_state.vault_locked = true;
+                        self.page_state.vault_status = "Locked".to_owned();
                     }
                 }
                 UiAction::ConfirmExternalProtocol { url, allow } => {
@@ -2606,6 +2687,19 @@ impl BrowserApp {
 
     fn persist_session(&self) {
         save_session(&snapshot_from_state(&self.state, self.config.restore_session));
+    }
+
+    fn persist_credentials(&self) {
+        if let Some(pw) = &self.vault_password {
+            let cred_path = storage::profile_data_dir().join("credentials.json");
+            if let Ok(plain) = serde_json::to_vec(&self.credentials) {
+                if let Ok(v) = vault::seal_bytes(&plain, pw, vault::DEFAULT_KDF_ITERS) {
+                    let _ = vault::write_vault_file(&cred_path, &v);
+                }
+            }
+        } else if !self.page_state.vault_encrypted {
+            storage::save_credentials(&self.credentials);
+        }
     }
 
     fn flush_settings_if_dirty(&mut self, force: bool) {

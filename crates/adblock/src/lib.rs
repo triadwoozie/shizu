@@ -81,6 +81,8 @@ pub struct AdblockEngine {
     engine: RwLock<Engine>,
     allowlisted_hosts: RwLock<HashSet<String>>,
     allowlist_count: AtomicUsize,
+    custom_rules: RwLock<Vec<String>>,
+    custom_rules_count: AtomicUsize,
     enabled: AtomicBool,
 }
 
@@ -92,6 +94,8 @@ impl AdblockEngine {
             engine: RwLock::new(Engine::default()),
             allowlisted_hosts: RwLock::new(HashSet::new()),
             allowlist_count: AtomicUsize::new(0),
+            custom_rules: RwLock::new(Vec::new()),
+            custom_rules_count: AtomicUsize::new(0),
             enabled: AtomicBool::new(true),
         }
     }
@@ -103,6 +107,8 @@ impl AdblockEngine {
             engine: RwLock::new(Engine::new_with_list_text(list_text)),
             allowlisted_hosts: RwLock::new(HashSet::new()),
             allowlist_count: AtomicUsize::new(0),
+            custom_rules: RwLock::new(Vec::new()),
+            custom_rules_count: AtomicUsize::new(0),
             enabled: AtomicBool::new(true),
         }
     }
@@ -274,6 +280,47 @@ impl AdblockEngine {
         added
     }
 
+    /// Replaces the user's custom filter rules (`||domain^`, `@@||domain^`, or substring).
+    ///
+    /// Empty lines and `!` comments are skipped. When empty, request checks incur zero lock overhead.
+    pub fn set_custom_rules(&self, rules: &[String]) {
+        let cleaned: Vec<String> = rules
+            .iter()
+            .map(|r| r.trim())
+            .filter(|r| !r.is_empty() && !r.starts_with('!'))
+            .map(|r| r.to_ascii_lowercase())
+            .collect();
+        let len = cleaned.len();
+        let mut guard = self.custom_rules.write().unwrap_or_else(|e| e.into_inner());
+        *guard = cleaned;
+        self.custom_rules_count.store(len, Ordering::Release);
+    }
+
+    fn eval_custom_rules(&self, url: &str) -> Option<bool> {
+        if self.custom_rules_count.load(Ordering::Relaxed) == 0 {
+            return None;
+        }
+        let url_lower = url.to_ascii_lowercase();
+        let host_lower = extract_host_slice(&url_lower);
+        let guard = self.custom_rules.read().unwrap_or_else(|e| e.into_inner());
+        for rule in guard.iter() {
+            if let Some(rest) = rule.strip_prefix("@@||") {
+                let dom = rest.trim_end_matches('^');
+                if host_lower.is_some_and(|h| h == dom || h.ends_with(&format!(".{dom}"))) {
+                    return Some(false);
+                }
+            } else if let Some(rest) = rule.strip_prefix("||") {
+                let dom = rest.trim_end_matches('^');
+                if host_lower.is_some_and(|h| h == dom || h.ends_with(&format!(".{dom}"))) {
+                    return Some(true);
+                }
+            } else if url_lower.contains(rule.as_str()) {
+                return Some(true);
+            }
+        }
+        None
+    }
+
     /// Evaluates whether a network request should be blocked using HTTP method `GET`.
     #[must_use]
     pub fn should_block(&self, url: &str, source_url: &str, resource_type: &str) -> BlockDecision {
@@ -310,6 +357,12 @@ impl AdblockEngine {
                     return BlockDecision::default();
                 }
             }
+        }
+        if let Some(custom_block) = self.eval_custom_rules(url) {
+            return BlockDecision {
+                blocked: custom_block,
+                ..BlockDecision::default()
+            };
         }
 
         let http_method = if method.trim().is_empty() {
@@ -364,6 +417,9 @@ impl AdblockEngine {
                     return false;
                 }
             }
+        }
+        if let Some(custom_block) = self.eval_custom_rules(url) {
+            return custom_block;
         }
 
         let trimmed = method.trim();
