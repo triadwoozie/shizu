@@ -14,6 +14,28 @@ pub fn try_create_accelerated_wgpu_config() -> (WgpuConfiguration, bool) {
     (WgpuConfiguration::default(), false)
 }
 
+/// Borrowed metadata for a zero-copy D3D11 NT shared handle delivered by CEF `OnAcceleratedPaint`.
+///
+/// Always import via `ID3D11Device1::OpenSharedResource1` (NOT legacy `OpenSharedResource`).
+#[allow(dead_code)]
+#[derive(Copy, Clone, Debug)]
+pub struct D3d11SharedHandle {
+    pub handle: usize,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Validates and prepares a D3D11 shared handle for import via `OpenSharedResource1`.
+///
+/// Returns `Err` until the `windows` crate D3D11 device bridge is linked on Windows builds.
+#[allow(dead_code)]
+pub fn import_d3d11_shared_handle(frame: D3d11SharedHandle) -> Result<(), &'static str> {
+    if frame.handle == 0 || frame.width == 0 || frame.height == 0 {
+        return Err("invalid D3D11 shared handle descriptor");
+    }
+    Err("D3D11 OpenSharedResource1 backend not yet wired")
+}
+
 /// Opens a native Windows file chooser via PowerShell `System.Windows.Forms.OpenFileDialog`.
 /// Strings are passed via environment variables to avoid shell escaping issues.
 #[must_use]

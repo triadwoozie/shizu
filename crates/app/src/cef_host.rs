@@ -380,7 +380,16 @@ wrap_render_handler! {
             }
             let w = width as u32;
             let h = height as u32;
-            let byte_len = (w as usize) * (h as usize) * 4;
+            let Some(byte_len) = (w as usize)
+                .checked_mul(h as usize)
+                .and_then(|px| px.checked_mul(4))
+            else {
+                return;
+            };
+            if buffer.is_null() || byte_len == 0 {
+                return;
+            }
+            // SAFETY: CEF guarantees `buffer` points to at least `width * height * 4` valid BGRA bytes for the duration of `on_paint`.
             let slice = unsafe { std::slice::from_raw_parts(buffer, byte_len) };
 
             let mut clamped_rects: Vec<DirtyRect> = dirty_rects

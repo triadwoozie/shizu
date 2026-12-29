@@ -11,12 +11,21 @@ mod fx_theme;
 mod ipc;
 mod platform;
 mod retro_audio;
+mod session;
 mod storage;
 #[cfg(test)]
 mod tests;
 mod theme;
 mod ui;
 mod updater;
+mod vault;
+
+use session::{
+    active_tab_url, clean_initial_state, display_title_from_url, internal_title,
+    normalize_or_search_url, restore_state_from_snapshot, snapshot_from_state,
+};
+#[cfg(test)]
+use session::parse_search_bang;
 
 use std::collections::HashMap;
 use std::num::NonZeroU32;
@@ -50,14 +59,14 @@ enum AppEvent {
 }
 
 use autocomplete::OmniboxState;
-use config::{SearchEngine, StartupBehavior, TabLayout, UiConfig};
+use config::{StartupBehavior, TabLayout, UiConfig};
 use favicons::FaviconCache;
 use retro_audio::RetroAudio;
 use storage::{
     load_bookmarks, load_downloads, load_history, load_profiles, load_session, load_settings,
     now_unix_secs, sanitize_profile_id, save_bookmarks, save_downloads, save_history,
     save_profiles, save_session, save_settings, Bookmark, DownloadEntry, HistoryEntry,
-    ProfileInfo, SessionEssential, SessionSnapshot, SessionTab, SessionWorkspace,
+    ProfileInfo,
 };
 #[cfg(feature = "cef")]
 use theme::clamp_adaptive_rgb;
@@ -3728,61 +3737,6 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
     }
 }
 
-/// Parses omnibox quick-search bang prefixes (`@g`, `@yt`, `@gh`, `@ddg`).
-/// Returns `Some((engine_label, target_url))` when a bang matches.
-#[must_use]
-pub(crate) fn parse_search_bang(raw: &str) -> Option<(&'static str, String)> {
-    let trimmed = raw.trim();
-    let (prefix, rest) = trimmed.split_once(char::is_whitespace)?;
-    let query = rest.trim();
-    if query.is_empty() {
-        return None;
-    }
-    let encoded = percent_encode_query(query);
-    match prefix.to_ascii_lowercase().as_str() {
-        "@g" => Some(("Google", format!("https://www.google.com/search?q={encoded}"))),
-        "@yt" => Some(("YouTube", format!("https://www.youtube.com/results?search_query={encoded}"))),
-        "@gh" => Some(("GitHub", format!("https://github.com/search?q={encoded}"))),
-        "@ddg" => Some(("DDG", format!("https://duckduckgo.com/?q={encoded}"))),
-        _ => None,
-    }
-}
-
-fn normalize_or_search_url(raw: &str, engine: SearchEngine) -> String {
-    if let Some((_, url)) = parse_search_bang(raw) {
-        return url;
-    }
-    if raw.contains("://") {
-        return raw.to_owned();
-    }
-    if !raw.contains(' ') {
-        if raw.starts_with("localhost") || raw.starts_with("127.0.0.1") {
-            return format!("http://{raw}");
-        }
-        if raw.contains('.') {
-            return format!("https://{raw}");
-        }
-    }
-    engine.search_url(&percent_encode_query(raw))
-}
-
-fn internal_title(url: &str) -> String {
-    match parse_internal_url(url) {
-        Some(ui::internal_pages::InternalPage::Settings) => "Settings".to_owned(),
-        Some(ui::internal_pages::InternalPage::Extensions) => "Extensions".to_owned(),
-        Some(ui::internal_pages::InternalPage::Bookmarks) => "Bookmarks".to_owned(),
-        Some(ui::internal_pages::InternalPage::History) => "History".to_owned(),
-        Some(ui::internal_pages::InternalPage::Downloads) => "Downloads".to_owned(),
-        Some(ui::internal_pages::InternalPage::Discards) => "Tab Discards".to_owned(),
-        Some(ui::internal_pages::InternalPage::Gpu) => "GPU & System".to_owned(),
-        Some(ui::internal_pages::InternalPage::About) => "Internal URLs".to_owned(),
-        Some(ui::internal_pages::InternalPage::Updates) => "Updates".to_owned(),
-        Some(ui::internal_pages::InternalPage::Welcome) => "Welcome".to_owned(),
-        Some(ui::internal_pages::InternalPage::Invaders) => "Invaders".to_owned(),
-        None => url.to_owned(),
-    }
-}
-
 fn pick_image_file_native() -> Option<String> {
     platform::pick_open_files(
         "Choose New Tab Background",
@@ -3793,137 +3747,6 @@ fn pick_image_file_native() -> Option<String> {
     )
     .into_iter()
     .next()
-}
-
-fn percent_encode_query(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    for b in input.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(b as char);
-            }
-            b' ' => out.push('+'),
-            _ => out.push_str(&format!("%{b:02X}")),
-        }
-    }
-    out
-}
-
-fn display_title_from_url(url: &str) -> String {
-    let stripped = url
-        .strip_prefix("https://")
-        .or_else(|| url.strip_prefix("http://"))
-        .unwrap_or(url);
-    let stripped = stripped.strip_prefix("www.").unwrap_or(stripped);
-    let host = stripped.split('/').next().unwrap_or(stripped);
-    let name = host.split('.').next().unwrap_or(host);
-    if name.is_empty() {
-        return stripped.trim_end_matches('/').to_owned();
-    }
-    let mut chars = name.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-        None => String::new(),
-    }
-}
-
-fn active_tab_url(state: &BrowserState) -> String {
-    state
-        .active_tab_id()
-        .and_then(|id| state.tab(id))
-        .map(|t| t.url.clone())
-        .unwrap_or_default()
-}
-
-fn snapshot_from_state(state: &BrowserState, restore_on_startup: bool) -> SessionSnapshot {
-    let active_ws_id = state.active_workspace_id();
-    let mut active_workspace_index = 0;
-    let mut workspaces = Vec::new();
-
-    for (idx, ws) in state.workspaces().enumerate() {
-        if ws.id == active_ws_id {
-            active_workspace_index = idx;
-        }
-        let mut tabs = Vec::new();
-        let mut active_tab_index = None;
-        for (t_idx, &tid) in ws.tab_ids.iter().enumerate() {
-            if ws.active_tab == Some(tid) {
-                active_tab_index = Some(t_idx);
-            }
-            if let Some(tab) = state.tab(tid) {
-                tabs.push(SessionTab {
-                    title: tab.title.clone(),
-                    url: tab.url.clone(),
-                    protected: tab.protection.has_dirty_forms,
-                });
-            }
-        }
-        workspaces.push(SessionWorkspace {
-            name: ws.name.clone(),
-            tabs,
-            active_tab_index,
-            exempt_from_discard: ws.exempt_from_discard,
-        });
-    }
-
-    let essentials = state
-        .essentials()
-        .iter()
-        .map(|s| SessionEssential {
-            index: s.index,
-            title: s.title.clone(),
-            url: s.url.clone(),
-        })
-        .collect();
-
-    SessionSnapshot {
-        workspaces,
-        active_workspace_index,
-        essentials,
-        restore_on_startup,
-    }
-}
-
-fn restore_state_from_snapshot(snap: SessionSnapshot) -> BrowserState {
-    let first_name = snap
-        .workspaces
-        .first()
-        .map_or("Workspace 1", |w| w.name.as_str());
-    let mut state = BrowserState::new(first_name);
-    let mut ws_ids = vec![state.active_workspace_id()];
-
-    for ws_snap in snap.workspaces.iter().skip(1) {
-        ws_ids.push(state.create_workspace(&ws_snap.name));
-    }
-
-    for (ws_idx, ws_snap) in snap.workspaces.iter().enumerate() {
-        let ws_id = ws_ids[ws_idx];
-        if ws_snap.exempt_from_discard {
-            state.set_workspace_discard_exempt(ws_id, true);
-        }
-        for (t_idx, t_snap) in ws_snap.tabs.iter().enumerate() {
-            let is_ws_active_tab = ws_snap.active_tab_index == Some(t_idx);
-            if let Some(tid) = state.open_tab(ws_id, &t_snap.title, &t_snap.url, is_ws_active_tab) {
-                if let Some(tab) = state.tab_mut(tid) {
-                    tab.protection.has_dirty_forms = t_snap.protected;
-                    // Keep non-active restored tabs lazily Discarded so startup stays instant.
-                    if !(ws_idx == snap.active_workspace_index && is_ws_active_tab) {
-                        tab.lifecycle = TabLifecycle::Discarded;
-                    }
-                }
-            }
-        }
-    }
-
-    if let Some(&target_ws) = ws_ids.get(snap.active_workspace_index) {
-        state.switch_workspace(target_ws);
-    }
-
-    for ess in snap.essentials {
-        state.set_essential(ess.index, ess.title, ess.url, None);
-    }
-
-    state
 }
 
 fn apply_fx_theme_to_ctx(ctx: &Context, path: &str) -> bool {
@@ -3947,13 +3770,6 @@ fn load_shizu_window_icon() -> Option<Icon> {
     let img = image::load_from_memory(bytes).ok()?.into_rgba8();
     let (width, height) = img.dimensions();
     Icon::from_rgba(img.into_raw(), width, height).ok()
-}
-
-fn clean_initial_state() -> BrowserState {
-    let mut state = BrowserState::new("Workspace 1");
-    let ws = state.active_workspace_id();
-    state.open_tab(ws, "New Tab", "", true);
-    state
 }
 
 /// Picks the best non-text clipboard MIME type from `wl-paste --list-types` / `xclip TARGETS`.

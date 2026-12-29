@@ -99,21 +99,24 @@ impl UpdaterHandle {
     }
 }
 
-/// Verifies `bytes` against an expected hexadecimal SHA-256 digest (constant-length comparison).
+/// Verifies `bytes` against an expected hexadecimal SHA-256 digest (zero-alloc, constant-time).
 #[allow(dead_code)]
 #[must_use]
 pub fn verify_sha256_hex(bytes: &[u8], expected_hex: &str) -> bool {
-    let expected = expected_hex.trim();
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let expected = expected_hex.trim().as_bytes();
     if expected.len() != 64 {
         return false;
     }
     let digest = crate::config::sha256_bytes(bytes);
-    let mut actual_hex = String::with_capacity(64);
-    for b in digest {
-        use std::fmt::Write;
-        let _ = write!(&mut actual_hex, "{b:02x}");
+    let mut diff = 0u8;
+    for (i, b) in digest.into_iter().enumerate() {
+        let hi = HEX[(b >> 4) as usize];
+        let lo = HEX[(b & 0x0F) as usize];
+        diff |= hi ^ expected[i * 2].to_ascii_lowercase();
+        diff |= lo ^ expected[i * 2 + 1].to_ascii_lowercase();
     }
-    actual_hex.eq_ignore_ascii_case(expected)
+    diff == 0
 }
 
 fn curl_get_https(url: &str, accept: &str) -> Result<String, String> {

@@ -13,6 +13,26 @@ pub fn try_create_accelerated_wgpu_config() -> (WgpuConfiguration, bool) {
     (WgpuConfiguration::default(), false)
 }
 
+/// Borrowed metadata for a zero-copy `IOSurfaceRef` delivered by CEF `OnAcceleratedPaint` on macOS.
+#[allow(dead_code)]
+#[derive(Copy, Clone, Debug)]
+pub struct IoSurfaceFrame {
+    pub iosurface_ptr: usize,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Validates and prepares an `IOSurfaceRef` for zero-copy Metal texture import.
+///
+/// Returns `Err` until the Metal/IOSurface bridge is linked on macOS builds.
+#[allow(dead_code)]
+pub fn import_iosurface_frame(frame: IoSurfaceFrame) -> Result<(), &'static str> {
+    if frame.iosurface_ptr == 0 || frame.width == 0 || frame.height == 0 {
+        return Err("invalid IOSurface frame descriptor");
+    }
+    Err("macOS Metal/IOSurface zero-copy backend not yet wired")
+}
+
 fn escape_applescript(input: &str) -> String {
     input.replace('\\', "\\\\").replace('"', "\\\"")
 }

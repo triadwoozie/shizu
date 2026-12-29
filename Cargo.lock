@@ -215,6 +215,7 @@ version = "0.1.0"
 dependencies = [
  "adblock-engine",
  "ash",
+ "base64",
  "cef",
  "cef-dll-sys",
  "core",
@@ -224,11 +225,13 @@ dependencies = [
  "image",
  "libc",
  "pollster",
+ "ring",
  "rodio",
  "serde",
  "serde_json",
  "ureq",
  "wgpu-hal",
+ "zeroize",
 ]
 
 [[package]]
