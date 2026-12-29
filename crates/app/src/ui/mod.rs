@@ -153,6 +153,24 @@ pub struct JsDialogPopup {
     pub input_text: String,
 }
 
+/// Pending TLS/SSL certificate error interstitial modal.
+#[derive(Clone, Debug)]
+pub struct CertErrorPopup {
+    pub id: u64,
+    pub url: String,
+    pub reason: String,
+}
+
+/// Pending HTTP Basic/Digest authentication prompt modal.
+#[derive(Clone, Debug)]
+pub struct AuthPromptPopup {
+    pub id: u64,
+    pub origin: String,
+    pub realm: String,
+    pub username: String,
+    pub password: String,
+}
+
 /// Pure testable core of the same-frame outside-click dismissal guard.
 #[must_use]
 pub fn popover_outside_click_dismiss(
@@ -343,6 +361,7 @@ pub enum UiAction {
         downloads: bool,
         favicons: bool,
         cef_cache: bool,
+        time_range: crate::storage::ClearDataTimeRange,
     },
     #[allow(dead_code)]
     DiscardIdleNow,
@@ -392,6 +411,29 @@ pub enum UiAction {
         accept: bool,
         input: String,
     },
+    RespondCertError {
+        id: u64,
+        proceed: bool,
+    },
+    RespondAuthPrompt {
+        id: u64,
+        username: String,
+        password: String,
+        submit: bool,
+    },
+    ReloadCrashedTab(TabId),
+    PrintPage,
+    SaveAsPdf,
+    OpenCurrentInMpv,
+    ImportBookmarksHtml,
+    ExportBookmarksHtml,
+    ImportPasswordsCsv,
+    #[allow(dead_code)]
+    DeleteSavedCredential(usize),
+    #[allow(dead_code)]
+    CopySavedCredentialUsername(usize),
+    #[allow(dead_code)]
+    CopySavedCredentialPassword(usize),
     ConfirmExternalProtocol {
         url: String,
         allow: bool,

@@ -1558,7 +1558,15 @@ fn show_cat_privacy(
         );
         row_divider(ui, p);
 
-        settings_row(ui, p, "Clear browsing data", Some("Select items to remove"), |ui| {
+        settings_row(ui, p, "Clear browsing data", Some("Select items and time range to remove"), |ui| {
+            egui::ComboBox::from_id_salt("clear_data_time_range")
+                .selected_text(page_state.clear_time_range.label())
+                .width(120.0)
+                .show_ui(ui, |ui| {
+                    for range in crate::storage::ClearDataTimeRange::ALL {
+                        ui.selectable_value(&mut page_state.clear_time_range, range, range.label());
+                    }
+                });
             if action_button(ui, p, "Clear selected", true).clicked() {
                 actions.push(UiAction::ClearBrowsingDataSelective {
                     history: page_state.clear_history,
@@ -1566,6 +1574,7 @@ fn show_cat_privacy(
                     downloads: page_state.clear_downloads,
                     favicons: page_state.clear_favicons,
                     cef_cache: page_state.clear_cef_cache,
+                    time_range: page_state.clear_time_range,
                 });
             }
         });
@@ -1574,6 +1583,35 @@ fn show_cat_privacy(
         nested_checkbox(ui, p, &mut page_state.clear_favicons, "Favicon cache");
         nested_checkbox(ui, p, &mut page_state.clear_cef_cache, "Cookies & CEF cache");
         nested_checkbox(ui, p, &mut page_state.clear_bookmarks, "Bookmarks");
+        row_divider(ui, p);
+
+        settings_row(
+            ui,
+            p,
+            "Bookmarks import / export",
+            Some("Standard Netscape HTML format (Chrome, Firefox, Edge, Brave)"),
+            |ui| {
+                if action_button(ui, p, "Import HTML", false).clicked() {
+                    actions.push(UiAction::ImportBookmarksHtml);
+                }
+                if action_button(ui, p, "Export HTML", false).clicked() {
+                    actions.push(UiAction::ExportBookmarksHtml);
+                }
+            },
+        );
+        row_divider(ui, p);
+
+        settings_row(
+            ui,
+            p,
+            "Passwords (local vault)",
+            Some("Import CSV (Chrome/Firefox). Stored locally (0600); prefer Bitwarden/1Password extensions for production."),
+            |ui| {
+                if action_button(ui, p, "Import CSV", false).clicked() {
+                    actions.push(UiAction::ImportPasswordsCsv);
+                }
+            },
+        );
         row_divider(ui, p);
 
         settings_row(

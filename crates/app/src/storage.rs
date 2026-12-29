@@ -493,7 +493,7 @@ pub fn save_downloads(downloads: &[DownloadEntry]) {
     if std::fs::create_dir_all(&dir).is_err() {
         return;
     }
-    if let Ok(json) = serde_json::to_string_pretty(downloads) {
+    if let Ok(json) = serde_json::to_vec(downloads) {
         let _ = std::fs::write(dir.join("downloads.json"), json);
     }
 }
@@ -523,7 +523,7 @@ pub fn save_bookmarks(bookmarks: &[Bookmark]) {
     if std::fs::create_dir_all(&dir).is_err() {
         return;
     }
-    if let Ok(json) = serde_json::to_string_pretty(bookmarks) {
+    if let Ok(json) = serde_json::to_vec(bookmarks) {
         let _ = std::fs::write(dir.join("bookmarks.json"), json);
     }
 }
@@ -584,7 +584,7 @@ pub fn save_session(snapshot: &SessionSnapshot) {
     if std::fs::create_dir_all(&dir).is_err() {
         return;
     }
-    if let Ok(json) = serde_json::to_string_pretty(snapshot) {
+    if let Ok(json) = serde_json::to_vec(snapshot) {
         let _ = std::fs::write(dir.join("session.json"), json);
     }
 }
@@ -616,6 +616,274 @@ pub fn save_high_score(score: u32) {
         return;
     }
     let _ = std::fs::write(dir.join("invaders_highscore.txt"), score.to_string());
+}
+
+/// Time range selector for selective browsing data deletion.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ClearDataTimeRange {
+    LastHour,
+    Last24Hours,
+    Last7Days,
+    Last4Weeks,
+    #[default]
+    AllTime,
+}
+
+impl ClearDataTimeRange {
+    pub const ALL: [Self; 5] = [
+        Self::LastHour,
+        Self::Last24Hours,
+        Self::Last7Days,
+        Self::Last4Weeks,
+        Self::AllTime,
+    ];
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::LastHour => "Last hour",
+            Self::Last24Hours => "Last 24 hours",
+            Self::Last7Days => "Last 7 days",
+            Self::Last4Weeks => "Last 4 weeks",
+            Self::AllTime => "All time",
+        }
+    }
+
+    /// Returns the Unix timestamp cutoff; entries with `timestamp >= cutoff` are removed.
+    #[must_use]
+    pub const fn cutoff_unix_secs(self, now: u64) -> u64 {
+        match self {
+            Self::LastHour => now.saturating_sub(3_600),
+            Self::Last24Hours => now.saturating_sub(86_400),
+            Self::Last7Days => now.saturating_sub(7 * 86_400),
+            Self::Last4Weeks => now.saturating_sub(28 * 86_400),
+            Self::AllTime => 0,
+        }
+    }
+}
+
+fn decode_html_entities(s: &str) -> String {
+    s.replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&#x27;", "'")
+}
+
+fn encode_html_entities(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+#[inline]
+fn find_ascii_ci(haystack: &str, needle_lower: &[u8]) -> Option<usize> {
+    let bytes = haystack.as_bytes();
+    let n = needle_lower.len();
+    if n == 0 || bytes.len() < n {
+        return None;
+    }
+    bytes
+        .windows(n)
+        .position(|w| w.eq_ignore_ascii_case(needle_lower))
+}
+
+/// Parses Chrome / Firefox / Edge Netscape Bookmark HTML exports into `Bookmark` entries.
+#[must_use]
+pub fn parse_netscape_bookmarks_html(html: &str) -> Vec<Bookmark> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut remaining = html;
+
+    while let Some(a_idx) = find_ascii_ci(remaining, b"<a ") {
+        let after_a = &remaining[a_idx + 3..];
+        let Some(tag_end) = after_a.find('>') else {
+            break;
+        };
+        let attrs = &after_a[..tag_end];
+        let rest = &after_a[tag_end + 1..];
+        let Some(close_idx) = find_ascii_ci(rest, b"</a>") else {
+            break;
+        };
+        let raw_title = &rest[..close_idx];
+        remaining = &rest[close_idx + 4..];
+
+        let Some(href_pos) = find_ascii_ci(attrs, b"href=") else {
+            continue;
+        };
+        let val_start = &attrs[href_pos + 5..];
+        let url_raw = if let Some(stripped) = val_start.strip_prefix('"') {
+            stripped.split('"').next().unwrap_or("")
+        } else if let Some(stripped) = val_start.strip_prefix('\'') {
+            stripped.split('\'').next().unwrap_or("")
+        } else {
+            val_start.split_whitespace().next().unwrap_or("")
+        };
+        let url = decode_html_entities(url_raw.trim());
+        if !(url.starts_with("http://") || url.starts_with("https://")) {
+            continue;
+        }
+        if !seen.insert(url.clone()) {
+            continue;
+        }
+        let cleaned_title = sanitize_bookmark_title(&decode_html_entities(raw_title.trim()));
+        let title = if cleaned_title.is_empty() {
+            url.clone()
+        } else {
+            cleaned_title
+        };
+        out.push(Bookmark {
+            title,
+            url,
+            pinned_to_bar: false,
+            icon_only: false,
+        });
+    }
+    out
+}
+
+/// Exports bookmarks in the standard Netscape Bookmark HTML format understood by Chrome/Firefox.
+#[must_use]
+pub fn export_netscape_bookmarks_html(bookmarks: &[Bookmark]) -> String {
+    let mut buf = String::from(
+        "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n\
+         <!-- This is an automatically generated file.\n\
+              It will be read and overwritten.\n\
+              DO NOT EDIT! -->\n\
+         <META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n\
+         <TITLE>Bookmarks</TITLE>\n\
+         <H1>Bookmarks</H1>\n\
+         <DL><p>\n",
+    );
+    for b in bookmarks {
+        let url = encode_html_entities(&b.url);
+        let title = encode_html_entities(&b.title);
+        buf.push_str(&format!("    <DT><A HREF=\"{url}\">{title}</A>\n"));
+    }
+    buf.push_str("</DL><p>\n");
+    buf
+}
+
+/// A saved login entry stored locally in the active profile (`0600` on Unix).
+///
+/// For production password management, prefer Bitwarden/1Password extensions.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedCredential {
+    pub origin: String,
+    pub username: String,
+    pub password: String,
+    #[serde(default)]
+    pub note: String,
+}
+
+#[must_use]
+pub fn load_credentials() -> Vec<SavedCredential> {
+    let path = profile_data_dir().join("credentials.json");
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    serde_json::from_str(&raw).unwrap_or_default()
+}
+
+pub fn save_credentials(creds: &[SavedCredential]) {
+    let dir = profile_data_dir();
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let path = dir.join("credentials.json");
+    if let Ok(json) = serde_json::to_vec(creds) {
+        if std::fs::write(&path, json).is_ok() {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+            }
+        }
+    }
+}
+
+fn parse_csv_row(line: &str) -> Vec<String> {
+    let mut fields = Vec::new();
+    let mut current = String::new();
+    let mut chars = line.chars().peekable();
+    let mut in_quotes = false;
+    while let Some(ch) = chars.next() {
+        if in_quotes {
+            if ch == '"' {
+                if chars.peek() == Some(&'"') {
+                    chars.next();
+                    current.push('"');
+                } else {
+                    in_quotes = false;
+                }
+            } else {
+                current.push(ch);
+            }
+        } else if ch == '"' {
+            in_quotes = true;
+        } else if ch == ',' {
+            fields.push(std::mem::take(&mut current));
+        } else {
+            current.push(ch);
+        }
+    }
+    fields.push(current);
+    fields
+}
+
+/// Parses Chrome/Edge/Brave/Firefox password CSV exports (`name,url,username,password[,note]`).
+#[must_use]
+pub fn parse_passwords_csv(csv: &str) -> Vec<SavedCredential> {
+    let mut lines = csv.lines().filter(|l| !l.trim().is_empty());
+    let Some(header_line) = lines.next() else {
+        return Vec::new();
+    };
+    let headers: Vec<String> = parse_csv_row(header_line)
+        .into_iter()
+        .map(|h| h.trim().to_ascii_lowercase())
+        .collect();
+    let col = |names: &[&str]| -> Option<usize> {
+        headers.iter().position(|h| names.contains(&h.as_str()))
+    };
+    let url_col = col(&["url", "login_uri", "origin"]);
+    let user_col = col(&["username", "login_username", "user"]);
+    let pass_col = col(&["password", "login_password", "pass"]);
+    let note_col = col(&["note", "notes"]);
+    let (Some(ui_col), Some(pi_col)) = (user_col, pass_col) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for line in lines {
+        let row = parse_csv_row(line);
+        let origin = url_col
+            .and_then(|i| row.get(i))
+            .map(|s| s.trim().to_owned())
+            .unwrap_or_default();
+        let username = row
+            .get(ui_col)
+            .map(|s| s.trim().to_owned())
+            .unwrap_or_default();
+        let password = row
+            .get(pi_col)
+            .map(|s| s.to_owned())
+            .unwrap_or_default();
+        if origin.is_empty() && username.is_empty() {
+            continue;
+        }
+        let note = note_col
+            .and_then(|i| row.get(i))
+            .map(|s| s.trim().to_owned())
+            .unwrap_or_default();
+        out.push(SavedCredential {
+            origin,
+            username,
+            password,
+            note,
+        });
+    }
+    out
 }
 
 #[cfg(test)]
@@ -659,6 +927,52 @@ mod tests {
         assert_eq!(
             parse_hex_color("invalid"),
             egui::Color32::from_rgb(0x5E, 0x9B, 0xFF)
+        );
+    }
+
+    #[test]
+    fn netscape_bookmarks_roundtrip_and_dedup() {
+        let sample = r#"<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<DL><p>
+    <DT><A HREF="https://example.com/?a=1&amp;b=2" ADD_DATE="1">Example &amp; Docs</A>
+    <DT><A HREF="https://example.com/?a=1&amp;b=2">Duplicate</A>
+    <DT><A HREF="javascript:void(0)">Ignore JS</A>
+    <DT><A HREF="http://rust-lang.org">Rust</A>
+</DL><p>"#;
+        let parsed = parse_netscape_bookmarks_html(sample);
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].url, "https://example.com/?a=1&b=2");
+        assert_eq!(parsed[0].title, "Example & Docs");
+        assert_eq!(parsed[1].url, "http://rust-lang.org");
+
+        let exported = export_netscape_bookmarks_html(&parsed);
+        let reparsed = parse_netscape_bookmarks_html(&exported);
+        assert_eq!(reparsed.len(), 2);
+        assert_eq!(reparsed[0].url, parsed[0].url);
+        assert_eq!(reparsed[0].title, parsed[0].title);
+    }
+
+    #[test]
+    fn passwords_csv_parses_chrome_format() {
+        let csv = "name,url,username,password,note\n\
+                   GitHub,https://github.com,octocat,\"p@ss,word\"\"1\",work\n\
+                   Bad,,,\n";
+        let creds = parse_passwords_csv(csv);
+        assert_eq!(creds.len(), 1);
+        assert_eq!(creds[0].origin, "https://github.com");
+        assert_eq!(creds[0].username, "octocat");
+        assert_eq!(creds[0].password, "p@ss,word\"1");
+        assert_eq!(creds[0].note, "work");
+    }
+
+    #[test]
+    fn clear_data_time_range_cutoffs() {
+        let now = 10_000_000;
+        assert_eq!(ClearDataTimeRange::AllTime.cutoff_unix_secs(now), 0);
+        assert_eq!(ClearDataTimeRange::LastHour.cutoff_unix_secs(now), now - 3_600);
+        assert_eq!(
+            ClearDataTimeRange::Last24Hours.cutoff_unix_secs(now),
+            now - 86_400
         );
     }
 }

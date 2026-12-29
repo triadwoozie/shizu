@@ -1319,8 +1319,7 @@ wrap_resource_request_handler! {
 
             if self
                 .adblock
-                .should_block_with_method(&url, &source_url, rtype, &method)
-                .blocked
+                .should_block_bool(&url, &source_url, rtype, &method)
             {
                 {
                     let mut guard = self.shared.inner.lock().unwrap();
@@ -2813,6 +2812,63 @@ impl CefHost {
     pub fn edit_paste(&self, tab_id: TabId) {
         if let Some(frame) = self.browser_for(tab_id).and_then(|b| b.focused_frame().or_else(|| b.main_frame())) {
             frame.paste();
+        }
+    }
+
+    pub fn edit_paste_plain(&self, tab_id: TabId) {
+        if let Some(frame) = self.browser_for(tab_id).and_then(|b| b.focused_frame().or_else(|| b.main_frame())) {
+            frame.paste_and_match_style();
+        }
+    }
+
+    pub fn ime_set_composition(&self, tab_id: TabId, text: &str, range_start: usize, range_end: usize) {
+        if let Some(host) = self.browser_for(tab_id).and_then(|b| b.host()) {
+            let s = CefString::from(text);
+            let replacement = Range {
+                from: u32::MAX,
+                to: u32::MAX,
+            };
+            let selection = Range {
+                from: range_start as u32,
+                to: range_end as u32,
+            };
+            host.ime_set_composition(Some(&s), Some(&[]), Some(&replacement), Some(&selection));
+        }
+    }
+
+    pub fn ime_commit_text(&self, tab_id: TabId, text: &str) {
+        if let Some(host) = self.browser_for(tab_id).and_then(|b| b.host()) {
+            let s = CefString::from(text);
+            let replacement = Range {
+                from: u32::MAX,
+                to: u32::MAX,
+            };
+            host.ime_commit_text(Some(&s), Some(&replacement), 0);
+        }
+    }
+
+    pub fn ime_cancel_composition(&self, tab_id: TabId) {
+        if let Some(host) = self.browser_for(tab_id).and_then(|b| b.host()) {
+            host.ime_cancel_composition();
+        }
+    }
+
+    pub fn send_drag_file(&self, tab_id: TabId, path: &str, x: i32, y: i32) {
+        if let Some(host) = self.browser_for(tab_id).and_then(|b| b.host()) {
+            if let Some(drag_data) = drag_data_create() {
+                let p = CefString::from(path);
+                let name = std::path::Path::new(path)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("file");
+                let dn = CefString::from(name);
+                drag_data.add_file(Some(&p), Some(&dn));
+                let ev = MouseEvent { x, y, modifiers: 0 };
+                let ops = DragOperationsMask::COPY;
+                host.drag_target_drag_enter(Some(&mut drag_data.clone()), Some(&ev), ops);
+                host.drag_target_drag_over(Some(&ev), ops);
+                host.drag_target_drop(Some(&ev));
+            }
         }
     }
 

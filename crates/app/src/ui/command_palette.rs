@@ -218,6 +218,42 @@ fn build_entries(state: &BrowserState, query: &str) -> Vec<PaletteEntry> {
             "F11".to_owned(),
             UiAction::ToggleFullscreen,
         ),
+        (
+            "ACT",
+            "Print Page".to_owned(),
+            "Ctrl+P".to_owned(),
+            UiAction::PrintPage,
+        ),
+        (
+            "ACT",
+            "Save Page as PDF".to_owned(),
+            "Export PDF".to_owned(),
+            UiAction::SaveAsPdf,
+        ),
+        (
+            "ACT",
+            "Open Video in mpv".to_owned(),
+            "Hardware decode fallback".to_owned(),
+            UiAction::OpenCurrentInMpv,
+        ),
+        (
+            "ACT",
+            "Import Bookmarks (HTML)".to_owned(),
+            "Chrome / Firefox / Edge".to_owned(),
+            UiAction::ImportBookmarksHtml,
+        ),
+        (
+            "ACT",
+            "Export Bookmarks (HTML)".to_owned(),
+            "Netscape bookmark file".to_owned(),
+            UiAction::ExportBookmarksHtml,
+        ),
+        (
+            "ACT",
+            "Import Passwords (CSV)".to_owned(),
+            "Local vault (0600)".to_owned(),
+            UiAction::ImportPasswordsCsv,
+        ),
     ];
 
     for (kind, label, detail, action) in static_actions {

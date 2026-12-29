@@ -165,6 +165,7 @@ pub struct InternalPageState {
     pub clear_downloads: bool,
     pub clear_favicons: bool,
     pub clear_cef_cache: bool,
+    pub clear_time_range: crate::storage::ClearDataTimeRange,
     pub reset_confirm: bool,
 }
 
@@ -199,6 +200,7 @@ impl Default for InternalPageState {
             clear_downloads: true,
             clear_favicons: false,
             clear_cef_cache: false,
+            clear_time_range: crate::storage::ClearDataTimeRange::AllTime,
             reset_confirm: false,
         }
     }

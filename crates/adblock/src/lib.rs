@@ -335,6 +335,47 @@ impl AdblockEngine {
         }
     }
 
+    /// Fast-path boolean check for `OnBeforeResourceLoad`.
+    ///
+    /// Avoids allocating `matched_filter`, `exception`, `redirect`, or `rewritten_url` strings
+    /// when the caller only needs to know whether to cancel the request.
+    #[must_use]
+    pub fn should_block_bool(
+        &self,
+        url: &str,
+        source_url: &str,
+        resource_type: &str,
+        method: &str,
+    ) -> bool {
+        if !self.is_enabled() {
+            return false;
+        }
+
+        let effective_source =
+            if source_url.starts_with("http://") || source_url.starts_with("https://") {
+                source_url
+            } else {
+                url
+            };
+
+        if self.allowlist_count.load(Ordering::Relaxed) != 0 {
+            if let Some(source_host) = extract_host_slice(effective_source) {
+                if self.is_allowlisted(source_host) {
+                    return false;
+                }
+            }
+        }
+
+        let trimmed = method.trim();
+        let http_method = if trimmed.is_empty() { "GET" } else { trimmed };
+        let Ok(request) = Request::new(url, effective_source, resource_type, http_method) else {
+            return false;
+        };
+
+        let guard = self.engine.read().unwrap_or_else(|e| e.into_inner());
+        guard.check_network_request(&request).should_block()
+    }
+
     /// Returns cosmetic CSS selectors and injected scriptlets for `url`.
     #[must_use]
     pub fn url_cosmetic_resources(&self, url: &str) -> CosmeticResources {
@@ -350,7 +391,7 @@ impl AdblockEngine {
         }
 
         let res = {
-            let guard = self.engine.read().expect("adblock engine lock poisoned");
+            let guard = self.engine.read().unwrap_or_else(|e| e.into_inner());
             guard.url_cosmetic_resources(url)
         };
 

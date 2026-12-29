@@ -78,18 +78,55 @@ fn stripped_host_path(url: &str) -> String {
     s.strip_prefix("www.").unwrap_or(s).to_owned()
 }
 
-fn match_score(query_lower: &str, title: &str, url: &str, base_bonus: i32) -> Option<i32> {
-    let title_l = title.to_ascii_lowercase();
-    let url_l = url.to_ascii_lowercase();
-    let host_l = stripped_host_path(&url_l);
+#[inline]
+fn stripped_host_path_slice(url: &str) -> &str {
+    let bytes = url.as_bytes();
+    let after_scheme = if bytes.len() >= 8 && bytes[..8].eq_ignore_ascii_case(b"https://") {
+        &url[8..]
+    } else if bytes.len() >= 7 && bytes[..7].eq_ignore_ascii_case(b"http://") {
+        &url[7..]
+    } else {
+        url
+    };
+    let ab = after_scheme.as_bytes();
+    if ab.len() >= 4 && ab[..4].eq_ignore_ascii_case(b"www.") {
+        &after_scheme[4..]
+    } else {
+        after_scheme
+    }
+}
 
-    let text_score = if host_l.starts_with(query_lower) || url_l.starts_with(query_lower) {
+#[inline]
+fn starts_with_ascii_ci(haystack: &str, needle_lower: &[u8]) -> bool {
+    let hb = haystack.as_bytes();
+    hb.len() >= needle_lower.len() && hb[..needle_lower.len()].eq_ignore_ascii_case(needle_lower)
+}
+
+#[inline]
+fn contains_ascii_ci(haystack: &str, needle_lower: &[u8]) -> bool {
+    let n = needle_lower.len();
+    if n == 0 {
+        return true;
+    }
+    let hb = haystack.as_bytes();
+    if hb.len() < n {
+        return false;
+    }
+    hb.windows(n).any(|w| w.eq_ignore_ascii_case(needle_lower))
+}
+
+fn match_score(query_lower: &[u8], title: &str, url: &str, base_bonus: i32) -> Option<i32> {
+    let host = stripped_host_path_slice(url);
+
+    let text_score = if starts_with_ascii_ci(host, query_lower)
+        || starts_with_ascii_ci(url, query_lower)
+    {
         100
-    } else if title_l.starts_with(query_lower) {
+    } else if starts_with_ascii_ci(title, query_lower) {
         70
-    } else if host_l.contains(query_lower) || url_l.contains(query_lower) {
+    } else if contains_ascii_ci(host, query_lower) || contains_ascii_ci(url, query_lower) {
         40
-    } else if title_l.contains(query_lower) {
+    } else if contains_ascii_ci(title, query_lower) {
         25
     } else {
         return None;
@@ -112,11 +149,11 @@ pub fn build_local_suggestions(
 
 /// Builds frecency-ranked local suggestions respecting Settings > Appearance toggles.
 #[must_use]
-pub fn build_local_suggestions_filtered(
+pub fn build_local_suggestions_filtered<'a>(
     query: &str,
-    state: &BrowserState,
-    bookmarks: &[Bookmark],
-    history: &[HistoryEntry],
+    state: &'a BrowserState,
+    bookmarks: &'a [Bookmark],
+    history: &'a [HistoryEntry],
     include_history: bool,
     include_bookmarks: bool,
     include_open_tabs: bool,
@@ -125,13 +162,14 @@ pub fn build_local_suggestions_filtered(
     if q.is_empty() {
         return Vec::new();
     }
+    let qb = q.as_bytes();
 
     let mut scored: Vec<(i32, OmniboxSuggestion)> = Vec::new();
-    let mut seen_urls = HashSet::new();
+    let mut seen_urls: HashSet<&'a str> = HashSet::new();
 
     for &(title, url) in INTERNAL_PAGES {
-        if let Some(score) = match_score(&q, title, url, 15) {
-            if seen_urls.insert(url.to_owned()) {
+        if let Some(score) = match_score(qb, title, url, 15) {
+            if seen_urls.insert(url) {
                 scored.push((
                     score,
                     OmniboxSuggestion {
@@ -147,8 +185,8 @@ pub fn build_local_suggestions_filtered(
 
     if include_bookmarks {
         for bm in bookmarks {
-            if let Some(score) = match_score(&q, &bm.title, &bm.url, 30) {
-                if seen_urls.insert(bm.url.clone()) {
+            if let Some(score) = match_score(qb, &bm.title, &bm.url, 30) {
+                if seen_urls.insert(bm.url.as_str()) {
                     scored.push((
                         score,
                         OmniboxSuggestion {
@@ -168,8 +206,8 @@ pub fn build_local_suggestions_filtered(
             if tab.url.is_empty() {
                 continue;
             }
-            if let Some(score) = match_score(&q, &tab.title, &tab.url, 20) {
-                if seen_urls.insert(tab.url.clone()) {
+            if let Some(score) = match_score(qb, &tab.title, &tab.url, 20) {
+                if seen_urls.insert(tab.url.as_str()) {
                     scored.push((
                         score,
                         OmniboxSuggestion {
@@ -185,19 +223,19 @@ pub fn build_local_suggestions_filtered(
     }
 
     if include_history && !history.is_empty() {
-        let mut counts: HashMap<&str, i32> = HashMap::new();
+        let mut counts: HashMap<&str, i32> = HashMap::with_capacity(history.len().min(512));
         for h in history {
             *counts.entry(h.url.as_str()).or_insert(0) += 1;
         }
         let total = history.len().max(1) as f32;
         for (idx, h) in history.iter().enumerate().rev() {
-            if seen_urls.contains(&h.url) {
+            if seen_urls.contains(h.url.as_str()) {
                 continue;
             }
             let visit_bonus = (counts.get(h.url.as_str()).copied().unwrap_or(1) * 4).min(40);
             let recency_bonus = (((idx + 1) as f32 / total) * 20.0).round() as i32;
-            if let Some(score) = match_score(&q, &h.title, &h.url, 10 + visit_bonus + recency_bonus) {
-                seen_urls.insert(h.url.clone());
+            if let Some(score) = match_score(qb, &h.title, &h.url, 10 + visit_bonus + recency_bonus) {
+                seen_urls.insert(h.url.as_str());
                 scored.push((
                     score,
                     OmniboxSuggestion {

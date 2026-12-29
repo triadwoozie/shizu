@@ -15,8 +15,8 @@ use crate::theme::{Palette, CHROME_RADIUS, MODAL_RADIUS, SPACING_ITEM, VIEWPORT_
 use crate::ui::internal_pages::{parse_internal_url, show_internal_page, InternalPageState};
 use crate::ui::invaders::InvadersGame;
 use crate::ui::{
-    ContextMenuPopup, FindBarState, JsDialogPopup, PermissionPromptPopup, SidebarAnimState,
-    UiAction,
+    AuthPromptPopup, CertErrorPopup, ContextMenuPopup, FindBarState, JsDialogPopup,
+    PermissionPromptPopup, SidebarAnimState, UiAction,
 };
 
 /// Renders the main viewport area (native internal page, opaque CEF webview, or New Tab standby)
@@ -910,6 +910,191 @@ pub fn show_external_protocol_modal(
                             });
                         }
                     });
+                });
+        });
+}
+
+/// Renders a TLS/SSL certificate error interstitial modal with explicit bypass choice.
+pub fn show_cert_error_modal(
+    ctx: &egui::Context,
+    p: &Palette,
+    err: &CertErrorPopup,
+    actions: &mut Vec<UiAction>,
+) {
+    Area::new(Id::unique("cert_error_modal"))
+        .order(Order::Foreground)
+        .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+        .show(ctx, |ui| {
+            Frame::new()
+                .fill(p.popover_bg)
+                .stroke(Stroke::new(1.0, p.danger))
+                .corner_radius(CornerRadius::same(MODAL_RADIUS))
+                .inner_margin(Margin::same(18))
+                .show(ui, |ui| {
+                    ui.set_width(400.0);
+                    ui.label(
+                        RichText::new("Your connection is not private")
+                            .size(14.5)
+                            .strong()
+                            .color(p.danger),
+                    );
+                    ui.add_space(6.0);
+                    ui.label(RichText::new(&err.url).size(12.0).color(p.text_primary));
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(&err.reason)
+                            .size(11.5)
+                            .color(p.text_secondary),
+                    );
+                    ui.add_space(14.0);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .add(
+                                Button::new(RichText::new("Go back (safe)").size(12.0).color(Color32::WHITE))
+                                    .fill(p.accent)
+                                    .corner_radius(CornerRadius::same(CHROME_RADIUS)),
+                            )
+                            .clicked()
+                        {
+                            actions.push(UiAction::RespondCertError {
+                                id: err.id,
+                                proceed: false,
+                            });
+                        }
+                        if ui
+                            .add(
+                                Button::new(RichText::new("Proceed anyway").size(12.0).color(p.danger))
+                                    .fill(Color32::TRANSPARENT)
+                                    .stroke(Stroke::new(1.0, p.danger))
+                                    .corner_radius(CornerRadius::same(CHROME_RADIUS)),
+                            )
+                            .clicked()
+                        {
+                            actions.push(UiAction::RespondCertError {
+                                id: err.id,
+                                proceed: true,
+                            });
+                        }
+                    });
+                });
+        });
+}
+
+/// Renders an HTTP Basic/Digest authentication modal.
+pub fn show_auth_prompt_modal(
+    ctx: &egui::Context,
+    p: &Palette,
+    auth: &mut AuthPromptPopup,
+    actions: &mut Vec<UiAction>,
+) {
+    Area::new(Id::unique("auth_prompt_modal"))
+        .order(Order::Foreground)
+        .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+        .show(ctx, |ui| {
+            Frame::new()
+                .fill(p.popover_bg)
+                .stroke(Stroke::new(1.0, p.border_contrast))
+                .corner_radius(CornerRadius::same(MODAL_RADIUS))
+                .inner_margin(Margin::same(16))
+                .show(ui, |ui| {
+                    ui.set_width(360.0);
+                    ui.label(
+                        RichText::new("Authentication required")
+                            .size(13.5)
+                            .strong()
+                            .color(p.text_primary),
+                    );
+                    ui.add_space(4.0);
+                    let subtitle = if auth.realm.is_empty() {
+                        auth.origin.clone()
+                    } else {
+                        format!("{} — \"{}\"", auth.origin, auth.realm)
+                    };
+                    ui.label(RichText::new(subtitle).size(11.5).color(p.text_secondary));
+                    ui.add_space(10.0);
+                    ui.label(RichText::new("Username").size(11.0).color(p.text_secondary));
+                    ui.add(TextEdit::singleline(&mut auth.username).desired_width(f32::INFINITY));
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("Password").size(11.0).color(p.text_secondary));
+                    let pass_resp = ui.add(
+                        TextEdit::singleline(&mut auth.password)
+                            .password(true)
+                            .desired_width(f32::INFINITY),
+                    );
+                    let submitted_via_enter =
+                        pass_resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                    ui.add_space(12.0);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let clicked_ok = ui
+                            .add(
+                                Button::new(RichText::new("Sign in").size(12.0).color(Color32::WHITE))
+                                    .fill(p.accent)
+                                    .corner_radius(CornerRadius::same(CHROME_RADIUS)),
+                            )
+                            .clicked();
+                        if clicked_ok || submitted_via_enter {
+                            actions.push(UiAction::RespondAuthPrompt {
+                                id: auth.id,
+                                username: auth.username.clone(),
+                                password: auth.password.clone(),
+                                submit: true,
+                            });
+                        }
+                        if small_bar_btn(ui, p, "Cancel").clicked() {
+                            actions.push(UiAction::RespondAuthPrompt {
+                                id: auth.id,
+                                username: String::new(),
+                                password: String::new(),
+                                submit: false,
+                            });
+                        }
+                    });
+                });
+        });
+}
+
+/// Renders a clean recovery overlay when a tab's renderer process crashes or terminates.
+pub fn show_crashed_tab_overlay(
+    ctx: &egui::Context,
+    p: &Palette,
+    tab_id: core::TabId,
+    reason: &str,
+    actions: &mut Vec<UiAction>,
+) {
+    Area::new(Id::unique("crashed_tab_overlay"))
+        .order(Order::Foreground)
+        .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+        .show(ctx, |ui| {
+            Frame::new()
+                .fill(p.popover_bg)
+                .stroke(Stroke::new(1.0, p.border_contrast))
+                .corner_radius(CornerRadius::same(MODAL_RADIUS))
+                .inner_margin(Margin::same(22))
+                .show(ui, |ui| {
+                    ui.set_width(360.0);
+                    ui.label(
+                        RichText::new("This tab crashed")
+                            .size(16.0)
+                            .strong()
+                            .color(p.text_primary),
+                    );
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(format!("Renderer terminated: {reason}"))
+                            .size(12.0)
+                            .color(p.text_secondary),
+                    );
+                    ui.add_space(14.0);
+                    if ui
+                        .add(
+                            Button::new(RichText::new("Reload tab").size(12.0).color(Color32::WHITE))
+                                .fill(p.accent)
+                                .corner_radius(CornerRadius::same(CHROME_RADIUS)),
+                        )
+                        .clicked()
+                    {
+                        actions.push(UiAction::ReloadCrashedTab(tab_id));
+                    }
                 });
         });
 }

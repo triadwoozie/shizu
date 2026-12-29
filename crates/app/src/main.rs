@@ -66,12 +66,13 @@ use ui::invaders::InvadersGame;
 use ui::sidebar::{show_sidebar, show_vertical_tab_rail};
 use ui::topbar::show_topbar;
 use ui::viewport::{
+    show_auth_prompt_modal, show_cert_error_modal, show_crashed_tab_overlay,
     show_external_protocol_modal, show_js_dialog_modal, show_permission_prompt_popover,
     show_viewport,
 };
 use ui::{
-    ClosingTabAnim, ContextMenuPopup, FindBarState, JsDialogPopup, PermissionPromptPopup,
-    SidebarAnimState, UiAction,
+    AuthPromptPopup, CertErrorPopup, ClosingTabAnim, ContextMenuPopup, FindBarState,
+    JsDialogPopup, PermissionPromptPopup, SidebarAnimState, UiAction,
 };
 
 #[cfg(feature = "cef")]
@@ -224,6 +225,11 @@ struct BrowserApp {
     context_menu: Option<ContextMenuPopup>,
     permission_prompt: Option<PermissionPromptPopup>,
     js_dialog: Option<JsDialogPopup>,
+    cert_error: Option<CertErrorPopup>,
+    auth_prompt: Option<AuthPromptPopup>,
+    crashed_tabs: HashMap<TabId, String>,
+    credentials: Vec<storage::SavedCredential>,
+    settings_dirty_since: Option<Instant>,
     external_protocol_url: Option<String>,
 
     viewport_rect: Rect,
@@ -534,6 +540,11 @@ impl BrowserApp {
             context_menu: None,
             permission_prompt: None,
             js_dialog: None,
+            cert_error: None,
+            auth_prompt: None,
+            crashed_tabs: HashMap::new(),
+            credentials: storage::load_credentials(),
+            settings_dirty_since: None,
             external_protocol_url: None,
             viewport_rect: Rect::NOTHING,
             pointer_pos: (0.0, 0.0),
@@ -1631,12 +1642,18 @@ impl BrowserApp {
                     save_settings(&self.config);
                 }
                 UiAction::SetRoundingScale(r) => {
-                    self.config.rounding_scale_px = r.clamp(0, 16);
-                    save_settings(&self.config);
+                    let clamped = r.clamp(0, 16);
+                    if self.config.rounding_scale_px != clamped {
+                        self.config.rounding_scale_px = clamped;
+                        self.settings_dirty_since = Some(Instant::now());
+                    }
                 }
                 UiAction::SetChromeOpacity(pct) => {
-                    self.config.chrome_opacity_pct = pct.clamp(50, 100);
-                    save_settings(&self.config);
+                    let clamped = pct.clamp(50, 100);
+                    if self.config.chrome_opacity_pct != clamped {
+                        self.config.chrome_opacity_pct = clamped;
+                        self.settings_dirty_since = Some(Instant::now());
+                    }
                 }
                 UiAction::SetUiFontFamily(fam) => {
                     self.config.ui_font_family = fam;
@@ -1649,13 +1666,16 @@ impl BrowserApp {
                     save_settings(&self.config);
                 }
                 UiAction::SetUiFontSize(sz) => {
-                    self.config.ui_font_size_px = sz.clamp(11, 16);
-                    theme::apply_ui_font_scale(
-                        &self.egui_ctx,
-                        self.config.ui_font_family,
-                        self.config.ui_font_size_px,
-                    );
-                    save_settings(&self.config);
+                    let clamped = sz.clamp(11, 16);
+                    if self.config.ui_font_size_px != clamped {
+                        self.config.ui_font_size_px = clamped;
+                        theme::apply_ui_font_scale(
+                            &self.egui_ctx,
+                            self.config.ui_font_family,
+                            self.config.ui_font_size_px,
+                        );
+                        self.settings_dirty_since = Some(Instant::now());
+                    }
                 }
                 UiAction::SetUiDensity(d) => {
                     self.config.ui_density = d;
@@ -1712,9 +1732,12 @@ impl BrowserApp {
                     save_settings(&self.config);
                 }
                 UiAction::SetDefaultZoom(pct) => {
-                    self.config.default_zoom_percent = pct.clamp(50, 200);
-                    self.zoom_percent = self.config.default_zoom_percent;
-                    save_settings(&self.config);
+                    let clamped = pct.clamp(50, 200);
+                    if self.config.default_zoom_percent != clamped {
+                        self.config.default_zoom_percent = clamped;
+                        self.zoom_percent = clamped;
+                        self.settings_dirty_since = Some(Instant::now());
+                    }
                 }
                 UiAction::ToggleCompactMode => {
                     self.config.compact_mode = !self.config.compact_mode;
@@ -1816,16 +1839,27 @@ impl BrowserApp {
                     downloads,
                     favicons,
                     cef_cache: _,
+                    time_range,
                 } => {
+                    let cutoff = time_range.cutoff_unix_secs(storage::now_unix_secs());
                     if history {
-                        self.history.clear();
+                        if cutoff == 0 {
+                            self.history.clear();
+                        } else {
+                            self.history.retain(|h| h.timestamp_unix < cutoff);
+                        }
+                        save_history(&self.history);
                     }
                     if bookmarks {
                         self.bookmarks.clear();
                         save_bookmarks(&self.bookmarks);
                     }
                     if downloads {
-                        self.downloads.clear();
+                        if cutoff == 0 {
+                            self.downloads.clear();
+                        } else {
+                            self.downloads.retain(|d| d.timestamp_unix < cutoff);
+                        }
                         save_downloads(&self.downloads);
                     }
                     if favicons {
@@ -2317,6 +2351,133 @@ impl BrowserApp {
                     #[cfg(not(feature = "cef"))]
                     let _ = (id, accept, input);
                 }
+                UiAction::RespondCertError { id, proceed } => {
+                    self.cert_error = None;
+                    #[cfg(feature = "cef")]
+                    if let Some(cef) = &self.cef_host {
+                        cef.respond_cert_error(id, proceed);
+                    }
+                    #[cfg(not(feature = "cef"))]
+                    let _ = (id, proceed);
+                }
+                UiAction::RespondAuthPrompt {
+                    id,
+                    username,
+                    password,
+                    submit,
+                } => {
+                    self.auth_prompt = None;
+                    #[cfg(feature = "cef")]
+                    if let Some(cef) = &self.cef_host {
+                        cef.respond_auth_prompt(id, &username, &password, submit);
+                    }
+                    #[cfg(not(feature = "cef"))]
+                    let _ = (id, username, password, submit);
+                }
+                UiAction::ReloadCrashedTab(tab_id) => {
+                    self.crashed_tabs.remove(&tab_id);
+                    #[cfg(feature = "cef")]
+                    if let Some(cef) = &self.cef_host {
+                        cef.reload(tab_id);
+                    }
+                }
+                UiAction::PrintPage => {
+                    #[cfg(feature = "cef")]
+                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id()) {
+                        cef.print(tab_id);
+                    }
+                }
+                UiAction::SaveAsPdf => {
+                    if let Some(path) = platform::pick_save_file("Save Page as PDF", "page.pdf") {
+                        #[cfg(feature = "cef")]
+                        if let (Some(cef), Some(tab_id)) =
+                            (&self.cef_host, self.state.active_tab_id())
+                        {
+                            cef.print_to_pdf(tab_id, &path);
+                        }
+                        #[cfg(not(feature = "cef"))]
+                        let _ = path;
+                    }
+                }
+                UiAction::OpenCurrentInMpv => {
+                    if let Some(tab) = self.state.active_tab_id().and_then(|id| self.state.tab(id)) {
+                        let url = tab.url.clone();
+                        if url.starts_with("http://") || url.starts_with("https://") {
+                            let _ = std::process::Command::new("mpv")
+                                .args(["--hwdec=auto", "--demuxer-max-bytes=10M", &url])
+                                .spawn();
+                        }
+                    }
+                }
+                UiAction::ImportBookmarksHtml => {
+                    let paths = platform::pick_open_files(
+                        "Import Bookmarks (HTML)",
+                        "",
+                        false,
+                        Some("HTML files"),
+                        Some("*.html *.htm"),
+                    );
+                    if let Some(path) = paths.into_iter().next() {
+                        if let Ok(html) = std::fs::read_to_string(&path) {
+                            let imported = storage::parse_netscape_bookmarks_html(&html);
+                            let mut seen: std::collections::HashSet<String> =
+                                self.bookmarks.iter().map(|b| b.url.clone()).collect();
+                            for b in imported {
+                                if seen.insert(b.url.clone()) {
+                                    self.bookmarks.push(b);
+                                }
+                            }
+                            save_bookmarks(&self.bookmarks);
+                        }
+                    }
+                }
+                UiAction::ExportBookmarksHtml => {
+                    if let Some(path) =
+                        platform::pick_save_file("Export Bookmarks (HTML)", "bookmarks.html")
+                    {
+                        let html = storage::export_netscape_bookmarks_html(&self.bookmarks);
+                        let _ = std::fs::write(path, html);
+                    }
+                }
+                UiAction::ImportPasswordsCsv => {
+                    let paths = platform::pick_open_files(
+                        "Import Passwords (CSV)",
+                        "",
+                        false,
+                        Some("CSV files"),
+                        Some("*.csv"),
+                    );
+                    if let Some(path) = paths.into_iter().next() {
+                        if let Ok(csv) = std::fs::read_to_string(&path) {
+                            let imported = storage::parse_passwords_csv(&csv);
+                            for cred in imported {
+                                let dup = self.credentials.iter().any(|c| {
+                                    c.origin == cred.origin && c.username == cred.username
+                                });
+                                if !dup {
+                                    self.credentials.push(cred);
+                                }
+                            }
+                            storage::save_credentials(&self.credentials);
+                        }
+                    }
+                }
+                UiAction::DeleteSavedCredential(idx) => {
+                    if idx < self.credentials.len() {
+                        self.credentials.remove(idx);
+                        storage::save_credentials(&self.credentials);
+                    }
+                }
+                UiAction::CopySavedCredentialUsername(idx) => {
+                    if let Some(c) = self.credentials.get(idx) {
+                        self.egui_ctx.copy_text(c.username.clone());
+                    }
+                }
+                UiAction::CopySavedCredentialPassword(idx) => {
+                    if let Some(c) = self.credentials.get(idx) {
+                        self.egui_ctx.copy_text(c.password.clone());
+                    }
+                }
                 UiAction::ConfirmExternalProtocol { url, allow } => {
                     self.external_protocol_url = None;
                     if allow {
@@ -2414,6 +2575,15 @@ impl BrowserApp {
 
     fn persist_session(&self) {
         save_session(&snapshot_from_state(&self.state, self.config.restore_session));
+    }
+
+    fn flush_settings_if_dirty(&mut self, force: bool) {
+        if let Some(since) = self.settings_dirty_since {
+            if force || since.elapsed() >= Duration::from_millis(250) {
+                self.settings_dirty_since = None;
+                save_settings(&self.config);
+            }
+        }
     }
 
     fn focus_url_bar(&mut self) {
@@ -2678,6 +2848,10 @@ impl BrowserApp {
                     self.apply_actions(vec![UiAction::SavePage]);
                     return true;
                 }
+                Key::Character(c) if c.eq_ignore_ascii_case("p") && !shift => {
+                    self.apply_actions(vec![UiAction::PrintPage]);
+                    return true;
+                }
                 Key::Named(NamedKey::Delete) if shift => {
                     self.open_or_focus_internal("browser://settings", "Settings");
                     return true;
@@ -2919,6 +3093,15 @@ impl BrowserApp {
                         self.spawn_smart_paste(tab_id);
                         return;
                     }
+                    let is_ctrl_shift_v = pressed
+                        && self.modifiers.control_key()
+                        && self.modifiers.shift_key()
+                        && !self.modifiers.alt_key()
+                        && matches!(&key_ev.logical_key, Key::Character(c) if c.eq_ignore_ascii_case("v"));
+                    if is_ctrl_shift_v && !self.pointer_locked {
+                        cef.edit_paste_plain(tab_id);
+                        return;
+                    }
                     let vk = winit_key_to_vk(&key_ev.logical_key);
                     let native_code = key_ev.physical_key.to_scancode().unwrap_or(0) as i32;
                     let ch = key_ev
@@ -2927,6 +3110,28 @@ impl BrowserApp {
                         .and_then(|s| s.chars().next())
                         .filter(|c| !c.is_control() || *c == '\r' || *c == '\n');
                     cef.send_key_event(tab_id, pressed, vk, native_code, ch, mods);
+                }
+                WindowEvent::Ime(ime_ev) if self.webview_focused => match ime_ev {
+                    winit::event::Ime::Preedit(text, cursor) => {
+                        if text.is_empty() {
+                            cef.ime_cancel_composition(tab_id);
+                        } else {
+                            let range = cursor.unwrap_or((text.len(), text.len()));
+                            cef.ime_set_composition(tab_id, text, range.0, range.1);
+                        }
+                    }
+                    winit::event::Ime::Commit(text) => {
+                        cef.ime_commit_text(tab_id, text);
+                    }
+                    winit::event::Ime::Disabled => {
+                        cef.ime_cancel_composition(tab_id);
+                    }
+                    winit::event::Ime::Enabled => {}
+                },
+                WindowEvent::DroppedFile(path) => {
+                    if let Some(p) = path.to_str() {
+                        cef.send_drag_file(tab_id, p, vx, vy);
+                    }
                 }
                 _ => {}
             }
@@ -3292,6 +3497,23 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
                     if let Some(ext_url) = &self.external_protocol_url {
                         show_external_protocol_modal(ui.ctx(), &modal_palette, ext_url, &mut actions);
                     }
+                    if let Some(err) = &self.cert_error {
+                        show_cert_error_modal(ui.ctx(), &modal_palette, err, &mut actions);
+                    }
+                    if let Some(auth) = &mut self.auth_prompt {
+                        show_auth_prompt_modal(ui.ctx(), &modal_palette, auth, &mut actions);
+                    }
+                    if let Some(active_id) = self.state.active_tab_id() {
+                        if let Some(reason) = self.crashed_tabs.get(&active_id) {
+                            show_crashed_tab_overlay(
+                                ui.ctx(),
+                                &modal_palette,
+                                active_id,
+                                reason,
+                                &mut actions,
+                            );
+                        }
+                    }
                     ui::command_palette::show_command_palette(
                         ui.ctx(),
                         &modal_palette,
@@ -3438,6 +3660,15 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if let Some(since) = self.settings_dirty_since {
+            let flush_at = since + Duration::from_millis(250);
+            if Instant::now() >= flush_at {
+                self.flush_settings_if_dirty(true);
+                event_loop.set_control_flow(ControlFlow::Wait);
+            } else {
+                event_loop.set_control_flow(ControlFlow::WaitUntil(flush_at));
+            }
+        }
         if let Some(deadline) = self.next_repaint_at {
             if Instant::now() >= deadline {
                 self.next_repaint_at = None;
