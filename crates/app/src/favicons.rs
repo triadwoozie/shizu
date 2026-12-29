@@ -1,9 +1,9 @@
 //! Background favicon fetcher and disk cache (`16×16` RGBA).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use egui::{ColorImage, Context, TextureHandle, TextureOptions};
 use image::imageops::FilterType;
@@ -11,12 +11,18 @@ use image::imageops::FilterType;
 const ICON_SIZE: u32 = 16;
 const RGBA_BYTES: usize = (ICON_SIZE * ICON_SIZE * 4) as usize;
 const MAX_DOWNLOAD_BYTES: u64 = 512 * 1024;
+const NEGATIVE_CACHE_TTL: Duration = Duration::from_secs(15 * 60);
+
+enum FaviconEntry {
+    Loaded(TextureHandle),
+    InFlight,
+    Failed(Instant),
+}
 
 /// Manages disk-cached and GPU-uploaded `16×16` favicons keyed by host.
 pub struct FaviconCache {
     dir: PathBuf,
-    textures: HashMap<String, Option<TextureHandle>>,
-    in_flight: HashSet<String>,
+    entries: HashMap<String, FaviconEntry>,
     pending: Arc<Mutex<Vec<(String, Vec<u8>)>>>,
 }
 
@@ -33,8 +39,7 @@ impl FaviconCache {
         let _ = std::fs::create_dir_all(&dir);
         Self {
             dir,
-            textures: HashMap::new(),
-            in_flight: HashSet::new(),
+            entries: HashMap::new(),
             pending: Arc::new(Mutex::new(Vec::new())),
         }
     }
@@ -46,14 +51,16 @@ impl FaviconCache {
             std::mem::take(&mut *guard)
         };
         for (host, rgba) in ready {
-            self.in_flight.remove(&host);
             if rgba.len() == RGBA_BYTES {
                 let img = ColorImage::from_rgba_unmultiplied(
                     [ICON_SIZE as usize, ICON_SIZE as usize],
                     &rgba,
                 );
                 let tex = ctx.load_texture(format!("fav_{host}"), img, TextureOptions::LINEAR);
-                self.textures.insert(host, Some(tex));
+                self.entries.insert(host, FaviconEntry::Loaded(tex));
+            } else {
+                // Negative-cache failed/404 favicons so we never retry every frame.
+                self.entries.insert(host, FaviconEntry::Failed(Instant::now()));
             }
         }
     }
@@ -86,12 +93,12 @@ impl FaviconCache {
         if norm_host.is_empty() {
             return None;
         }
-        if let Some(entry) = self.textures.get(&norm_host) {
-            if entry.is_some() {
-                return entry.clone();
-            }
-            if self.in_flight.contains(&norm_host) {
-                return None;
+        if let Some(entry) = self.entries.get(&norm_host) {
+            match entry {
+                FaviconEntry::Loaded(tex) => return Some(tex.clone()),
+                FaviconEntry::InFlight => return None,
+                FaviconEntry::Failed(at) if at.elapsed() < NEGATIVE_CACHE_TTL => return None,
+                FaviconEntry::Failed(_) => {}
             }
         }
 
@@ -103,7 +110,8 @@ impl FaviconCache {
                     &bytes,
                 );
                 let tex = ctx.load_texture(format!("fav_{norm_host}"), img, TextureOptions::LINEAR);
-                self.textures.insert(norm_host, Some(tex.clone()));
+                self.entries
+                    .insert(norm_host, FaviconEntry::Loaded(tex.clone()));
                 return Some(tex);
             }
         }
@@ -112,12 +120,11 @@ impl FaviconCache {
         let valid_fav_url = favicon_url.filter(|u| Self::is_valid_favicon_url(&norm_host, u));
         let url = valid_fav_url.unwrap_or(&fallback_ico).to_owned();
         if !url.starts_with("http://") && !url.starts_with("https://") {
+            self.entries
+                .insert(norm_host, FaviconEntry::Failed(Instant::now()));
             return None;
         }
-        if !self.in_flight.insert(norm_host.clone()) {
-            return None;
-        }
-        self.textures.insert(norm_host.clone(), None);
+        self.entries.insert(norm_host.clone(), FaviconEntry::InFlight);
 
         let host_owned = norm_host;
         let pending = Arc::clone(&self.pending);
@@ -139,8 +146,7 @@ impl FaviconCache {
 
     /// Clears both in-memory textures and on-disk `.rgba` favicon cache files.
     pub fn clear_cache(&mut self) {
-        self.textures.clear();
-        self.in_flight.clear();
+        self.entries.clear();
         if let Ok(entries) = std::fs::read_dir(&self.dir) {
             for entry in entries.flatten() {
                 if entry.path().extension().is_some_and(|e| e == "rgba") {

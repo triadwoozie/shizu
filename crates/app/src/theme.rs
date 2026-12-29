@@ -409,57 +409,85 @@ pub fn paint_zen_gradient_with_custom(
         if rect.width() < 2.0 || rect.height() < 2.0 {
             return;
         }
-        let rad = (custom.angle_deg as f32).to_radians();
-        let (sin_a, cos_a) = rad.sin_cos();
-
-        let dot_colors: Vec<(f32, f32, [f32; 3])> = custom
-            .dots
-            .iter()
-            .map(|&[ix, iy]| {
-                let u = (ix as f32 / 1000.0).clamp(0.0, 1.0);
-                let v = (iy as f32 / 1000.0).clamp(0.0, 1.0);
-                let col = dot_chrome_color(u, v, custom.intensity_pct, is_dark, alpha_override);
-                // Rotate dot position around center (0.5, 0.5)
-                let rx = (u - 0.5) * cos_a - (v - 0.5) * sin_a + 0.5;
-                let ry = (u - 0.5) * sin_a + (v - 0.5) * cos_a + 0.5;
-                (rx, ry, [col.r() as f32, col.g() as f32, col.b() as f32])
+        const GRID_N: usize = 5;
+        type GradCacheKey = (Vec<[u16; 2]>, u16, u8, bool, u8);
+        let cache_id = egui::Id::unique("shizu_custom_grad_cache");
+        let cached_colors = ctx
+            .data(|d| d.get_temp::<(GradCacheKey, [Color32; GRID_N * GRID_N])>(cache_id))
+            .filter(|(k, _)| {
+                k.0 == custom.dots
+                    && k.1 == custom.angle_deg
+                    && k.2 == custom.intensity_pct
+                    && k.3 == is_dark
+                    && k.4 == alpha_override
             })
-            .collect();
+            .map(|(_, c)| c);
 
-        let grid_n = 5usize;
-        let mut mesh = egui::Mesh::default();
-        for row in 0..grid_n {
-            let gy = row as f32 / (grid_n - 1) as f32;
-            let y = rect.top() + gy * rect.height();
-            for col in 0..grid_n {
-                let gx = col as f32 / (grid_n - 1) as f32;
-                let x = rect.left() + gx * rect.width();
+        let colors = cached_colors.unwrap_or_else(|| {
+            let rad = (custom.angle_deg as f32).to_radians();
+            let (sin_a, cos_a) = rad.sin_cos();
 
-                let mut wsum = 0.0f32;
-                let mut rgb = [0.0f32; 3];
-                for &(du, dv, dc) in &dot_colors {
-                    let dx = gx - du;
-                    let dy = gy - dv;
-                    let w = 1.0 / (dx * dx + dy * dy + 0.08);
-                    wsum += w;
-                    rgb[0] += dc[0] * w;
-                    rgb[1] += dc[1] * w;
-                    rgb[2] += dc[2] * w;
+            let dot_colors: Vec<(f32, f32, [f32; 3])> = custom
+                .dots
+                .iter()
+                .map(|&[ix, iy]| {
+                    let u = (ix as f32 / 1000.0).clamp(0.0, 1.0);
+                    let v = (iy as f32 / 1000.0).clamp(0.0, 1.0);
+                    let col = dot_chrome_color(u, v, custom.intensity_pct, is_dark, alpha_override);
+                    let rx = (u - 0.5) * cos_a - (v - 0.5) * sin_a + 0.5;
+                    let ry = (u - 0.5) * sin_a + (v - 0.5) * cos_a + 0.5;
+                    (rx, ry, [col.r() as f32, col.g() as f32, col.b() as f32])
+                })
+                .collect();
+
+            let mut arr = [Color32::TRANSPARENT; GRID_N * GRID_N];
+            for row in 0..GRID_N {
+                let gy = row as f32 / (GRID_N - 1) as f32;
+                for col in 0..GRID_N {
+                    let gx = col as f32 / (GRID_N - 1) as f32;
+                    let mut wsum = 0.0f32;
+                    let mut rgb = [0.0f32; 3];
+                    for &(du, dv, dc) in &dot_colors {
+                        let dx = gx - du;
+                        let dy = gy - dv;
+                        let w = 1.0 / (dx * dx + dy * dy + 0.08);
+                        wsum += w;
+                        rgb[0] += dc[0] * w;
+                        rgb[1] += dc[1] * w;
+                        rgb[2] += dc[2] * w;
+                    }
+                    arr[row * GRID_N + col] = Color32::from_rgba_unmultiplied(
+                        (rgb[0] / wsum).clamp(0.0, 255.0).round() as u8,
+                        (rgb[1] / wsum).clamp(0.0, 255.0).round() as u8,
+                        (rgb[2] / wsum).clamp(0.0, 255.0).round() as u8,
+                        alpha_override,
+                    );
                 }
-                let out = Color32::from_rgba_unmultiplied(
-                    (rgb[0] / wsum).clamp(0.0, 255.0).round() as u8,
-                    (rgb[1] / wsum).clamp(0.0, 255.0).round() as u8,
-                    (rgb[2] / wsum).clamp(0.0, 255.0).round() as u8,
-                    alpha_override,
-                );
-                mesh.colored_vertex(egui::pos2(x, y), out);
+            }
+            let key = (
+                custom.dots.clone(),
+                custom.angle_deg,
+                custom.intensity_pct,
+                is_dark,
+                alpha_override,
+            );
+            ctx.data_mut(|d| d.insert_temp(cache_id, (key, arr)));
+            arr
+        });
+
+        let mut mesh = egui::Mesh::default();
+        for row in 0..GRID_N {
+            let y = rect.top() + (row as f32 / (GRID_N - 1) as f32) * rect.height();
+            for col in 0..GRID_N {
+                let x = rect.left() + (col as f32 / (GRID_N - 1) as f32) * rect.width();
+                mesh.colored_vertex(egui::pos2(x, y), colors[row * GRID_N + col]);
             }
         }
-        for row in 0..(grid_n - 1) as u32 {
-            for col in 0..(grid_n - 1) as u32 {
-                let i = row * grid_n as u32 + col;
-                mesh.add_triangle(i, i + 1, i + 1 + grid_n as u32);
-                mesh.add_triangle(i, i + 1 + grid_n as u32, i + grid_n as u32);
+        for row in 0..(GRID_N - 1) as u32 {
+            for col in 0..(GRID_N - 1) as u32 {
+                let i = row * GRID_N as u32 + col;
+                mesh.add_triangle(i, i + 1, i + 1 + GRID_N as u32);
+                mesh.add_triangle(i, i + 1 + GRID_N as u32, i + GRID_N as u32);
             }
         }
         ctx.layer_painter(egui::LayerId::background()).add(mesh);

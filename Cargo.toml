@@ -20,3 +20,9 @@ pollster = "0.4"
 adblock = { version = "0.13.9", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
 cef = "158.1.1"
 cef-dll-sys = "158.1.1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

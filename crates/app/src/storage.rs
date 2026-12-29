@@ -205,7 +205,7 @@ pub fn save_history(history: &[HistoryEntry]) {
     } else {
         history
     };
-    if let Ok(json) = serde_json::to_string_pretty(slice) {
+    if let Ok(json) = serde_json::to_string(slice) {
         let _ = std::fs::write(dir.join("history.json"), json);
     }
 }
@@ -259,16 +259,21 @@ static ACTIVE_PROFILE_ID: OnceLock<String> = OnceLock::new();
 #[allow(dead_code)]
 #[must_use]
 pub fn downloads_dir() -> PathBuf {
-    if let Some(xdg) = std::env::var_os("XDG_DOWNLOAD_DIR").filter(|v| !v.is_empty()) {
-        return PathBuf::from(xdg);
-    }
-    if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
-        return PathBuf::from(home).join("Downloads");
-    }
-    if let Some(profile) = std::env::var_os("USERPROFILE").filter(|v| !v.is_empty()) {
-        return PathBuf::from(profile).join("Downloads");
-    }
-    std::env::temp_dir()
+    static CACHE: OnceLock<PathBuf> = OnceLock::new();
+    CACHE
+        .get_or_init(|| {
+            if let Some(xdg) = std::env::var_os("XDG_DOWNLOAD_DIR").filter(|v| !v.is_empty()) {
+                return PathBuf::from(xdg);
+            }
+            if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
+                return PathBuf::from(home).join("Downloads");
+            }
+            if let Some(profile) = std::env::var_os("USERPROFILE").filter(|v| !v.is_empty()) {
+                return PathBuf::from(profile).join("Downloads");
+            }
+            std::env::temp_dir()
+        })
+        .clone()
 }
 
 /// Generates a non-colliding file path inside `dir` (e.g. `file (1).zip`).
@@ -306,23 +311,28 @@ pub fn unique_download_path(dir: &std::path::Path, suggested_name: &str) -> Path
 /// `%LOCALAPPDATA%\browser-profile` on Windows).
 #[must_use]
 pub fn base_profile_data_dir() -> PathBuf {
-    #[cfg(target_os = "macos")]
-    if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
-        return PathBuf::from(home)
-            .join("Library")
-            .join("Application Support")
-            .join("browser-profile");
-    }
-    if let Some(xdg) = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
-        return PathBuf::from(xdg).join("browser-profile");
-    }
-    if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
-        return PathBuf::from(home).join(".local/share/browser-profile");
-    }
-    if let Some(local) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
-        return PathBuf::from(local).join("browser-profile");
-    }
-    std::env::temp_dir().join("browser-profile")
+    static CACHE: OnceLock<PathBuf> = OnceLock::new();
+    CACHE
+        .get_or_init(|| {
+            #[cfg(target_os = "macos")]
+            if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
+                return PathBuf::from(home)
+                    .join("Library")
+                    .join("Application Support")
+                    .join("browser-profile");
+            }
+            if let Some(xdg) = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
+                return PathBuf::from(xdg).join("browser-profile");
+            }
+            if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
+                return PathBuf::from(home).join(".local/share/browser-profile");
+            }
+            if let Some(local) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+                return PathBuf::from(local).join("browser-profile");
+            }
+            std::env::temp_dir().join("browser-profile")
+        })
+        .clone()
 }
 
 /// Base CEF cache directory (`$XDG_DATA_HOME/browser-cef-profile` on Linux,
@@ -330,23 +340,28 @@ pub fn base_profile_data_dir() -> PathBuf {
 /// `%LOCALAPPDATA%\browser-cef-profile` on Windows).
 #[must_use]
 pub fn base_cef_profile_dir() -> PathBuf {
-    #[cfg(target_os = "macos")]
-    if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
-        return PathBuf::from(home)
-            .join("Library")
-            .join("Caches")
-            .join("browser-cef-profile");
-    }
-    if let Some(xdg) = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
-        return PathBuf::from(xdg).join("browser-cef-profile");
-    }
-    if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
-        return PathBuf::from(home).join(".local/share/browser-cef-profile");
-    }
-    if let Some(local) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
-        return PathBuf::from(local).join("browser-cef-profile");
-    }
-    std::env::temp_dir().join("browser-cef-profile")
+    static CACHE: OnceLock<PathBuf> = OnceLock::new();
+    CACHE
+        .get_or_init(|| {
+            #[cfg(target_os = "macos")]
+            if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
+                return PathBuf::from(home)
+                    .join("Library")
+                    .join("Caches")
+                    .join("browser-cef-profile");
+            }
+            if let Some(xdg) = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
+                return PathBuf::from(xdg).join("browser-cef-profile");
+            }
+            if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
+                return PathBuf::from(home).join(".local/share/browser-cef-profile");
+            }
+            if let Some(local) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+                return PathBuf::from(local).join("browser-cef-profile");
+            }
+            std::env::temp_dir().join("browser-cef-profile")
+        })
+        .clone()
 }
 
 /// Loads the profile registry from `<base_profile_data_dir>/profiles.json`.

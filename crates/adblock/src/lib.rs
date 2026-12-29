@@ -5,9 +5,10 @@
 //! is `Send + Sync` and can be shared behind a short-lived `RwLock` across
 //! UI and CEF `OnBeforeResourceLoad` threads.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, SystemTime};
 
@@ -79,6 +80,7 @@ pub struct CosmeticResources {
 pub struct AdblockEngine {
     engine: RwLock<Engine>,
     allowlisted_hosts: RwLock<HashSet<String>>,
+    allowlist_count: AtomicUsize,
     enabled: AtomicBool,
 }
 
@@ -89,6 +91,7 @@ impl AdblockEngine {
         Self {
             engine: RwLock::new(Engine::default()),
             allowlisted_hosts: RwLock::new(HashSet::new()),
+            allowlist_count: AtomicUsize::new(0),
             enabled: AtomicBool::new(true),
         }
     }
@@ -99,6 +102,7 @@ impl AdblockEngine {
         Self {
             engine: RwLock::new(Engine::new_with_list_text(list_text)),
             allowlisted_hosts: RwLock::new(HashSet::new()),
+            allowlist_count: AtomicUsize::new(0),
             enabled: AtomicBool::new(true),
         }
     }
@@ -203,15 +207,18 @@ impl AdblockEngine {
     /// Returns `true` if `host` (or any parent domain) is currently on the per-site allowlist.
     #[must_use]
     pub fn is_allowlisted(&self, host: &str) -> bool {
-        let normalized = normalize_host(host);
+        if self.allowlist_count.load(Ordering::Relaxed) == 0 {
+            return false;
+        }
+        let normalized = normalize_host_cow(host);
         let guard = self
             .allowlisted_hosts
             .read()
             .unwrap_or_else(|e| e.into_inner());
-        if guard.contains(&normalized) {
+        if guard.contains(normalized.as_ref()) {
             return true;
         }
-        let mut cursor = normalized.as_str();
+        let mut cursor = normalized.as_ref();
         while let Some(dot) = cursor.find('.') {
             let parent = &cursor[dot + 1..];
             if guard.contains(parent) {
@@ -234,6 +241,7 @@ impl AdblockEngine {
         } else {
             guard.remove(&normalized);
         }
+        self.allowlist_count.store(guard.len(), Ordering::Release);
     }
 
     /// Returns a sorted list of currently allowlisted hosts.
@@ -255,13 +263,15 @@ impl AdblockEngine {
             .allowlisted_hosts
             .write()
             .expect("allowlist lock poisoned");
-        if guard.contains(&normalized) {
+        let added = if guard.contains(&normalized) {
             guard.remove(&normalized);
             false
         } else {
             guard.insert(normalized);
             true
-        }
+        };
+        self.allowlist_count.store(guard.len(), Ordering::Release);
+        added
     }
 
     /// Evaluates whether a network request should be blocked using HTTP method `GET`.
@@ -287,19 +297,26 @@ impl AdblockEngine {
             return BlockDecision::default();
         }
 
-        let effective_source = if source_url.starts_with("http://") || source_url.starts_with("https://") {
-            source_url
-        } else {
-            url
-        };
+        let effective_source =
+            if source_url.starts_with("http://") || source_url.starts_with("https://") {
+                source_url
+            } else {
+                url
+            };
 
-        if let Some(source_host) = extract_host(effective_source) {
-            if self.is_allowlisted(&source_host) {
-                return BlockDecision::default();
+        if self.allowlist_count.load(Ordering::Relaxed) != 0 {
+            if let Some(source_host) = extract_host_slice(effective_source) {
+                if self.is_allowlisted(source_host) {
+                    return BlockDecision::default();
+                }
             }
         }
 
-        let http_method = if method.trim().is_empty() { "GET" } else { method.trim() };
+        let http_method = if method.trim().is_empty() {
+            "GET"
+        } else {
+            method.trim()
+        };
         let Ok(request) = Request::new(url, effective_source, resource_type, http_method) else {
             return BlockDecision::default();
         };
@@ -324,9 +341,11 @@ impl AdblockEngine {
         if !self.is_enabled() {
             return CosmeticResources::default();
         }
-        if let Some(host) = extract_host(url) {
-            if self.is_allowlisted(&host) {
-                return CosmeticResources::default();
+        if self.allowlist_count.load(Ordering::Relaxed) != 0 {
+            if let Some(host) = extract_host_slice(url) {
+                if self.is_allowlisted(host) {
+                    return CosmeticResources::default();
+                }
             }
         }
 
@@ -349,24 +368,35 @@ impl AdblockEngine {
     }
 }
 
-/// Extracts a lowercase hostname (without port, query, or fragment) from an HTTP(S) URL.
+/// Zero-allocation host extractor returning a borrowed slice from an HTTP(S) URL.
 #[must_use]
-pub fn extract_host(url: &str) -> Option<String> {
+fn extract_host_slice(url: &str) -> Option<&str> {
     let after_scheme = url
         .strip_prefix("https://")
         .or_else(|| url.strip_prefix("http://"))?;
     let authority = after_scheme.split(['/', '?', '#']).next()?;
     let host_port = authority.rsplit('@').next().unwrap_or(authority);
     let host = host_port.split(':').next()?.trim();
-    if host.is_empty() {
-        None
-    } else {
-        Some(normalize_host(host))
-    }
+    (!host.is_empty()).then_some(host)
+}
+
+/// Extracts a lowercase hostname (without port, query, or fragment) from an HTTP(S) URL.
+#[must_use]
+pub fn extract_host(url: &str) -> Option<String> {
+    extract_host_slice(url).map(normalize_host)
 }
 
 fn normalize_host(host: &str) -> String {
     host.trim().to_ascii_lowercase()
+}
+
+fn normalize_host_cow(host: &str) -> Cow<'_, str> {
+    let trimmed = host.trim();
+    if trimmed.bytes().any(|b| b.is_ascii_uppercase()) {
+        Cow::Owned(trimmed.to_ascii_lowercase())
+    } else {
+        Cow::Borrowed(trimmed)
+    }
 }
 
 /// Returns the persistent XDG/local data path for the compiled FlatBuffers cache.

@@ -636,7 +636,19 @@ fn show_cat_profiles(
     page_state: &mut InternalPageState,
     actions: &mut Vec<UiAction>,
 ) {
-    let reg = load_profiles();
+    let cache_id = Id::unique("settings_profiles_cache");
+    let now = ui.ctx().input(|i| i.time);
+    let reg = ui
+        .ctx()
+        .data(|d| d.get_temp::<(f64, crate::storage::ProfileRegistry)>(cache_id))
+        .filter(|(ts, _)| (now - *ts) < 2.0)
+        .map(|(_, r)| r)
+        .unwrap_or_else(|| {
+            let loaded = load_profiles();
+            ui.ctx()
+                .data_mut(|d| d.insert_temp(cache_id, (now, loaded.clone())));
+            loaded
+        });
     let running_id = active_profile_id();
     let running_prof = reg.profiles.iter().find(|pr| pr.id == running_id);
     let pending_restart = reg.active_profile_id != running_id;
@@ -1457,10 +1469,22 @@ fn show_cat_shields(
         );
         row_divider(ui, p);
 
-        let cache_file = crate::storage::profile_data_dir().join("adblock_cache.dat");
-        let cache_info = std::fs::metadata(&cache_file)
-            .map(|m| format!("FlatBuffers cache: {} KB", m.len() / 1024))
-            .unwrap_or_else(|_| "FlatBuffers cache: in-memory / pending".to_owned());
+        let cache_meta_id = Id::unique("settings_adblock_cache_meta");
+        let now = ui.ctx().input(|i| i.time);
+        let cache_info = ui
+            .ctx()
+            .data(|d| d.get_temp::<(f64, String)>(cache_meta_id))
+            .filter(|(ts, _)| (now - *ts) < 2.0)
+            .map(|(_, s)| s)
+            .unwrap_or_else(|| {
+                let cache_file = crate::storage::profile_data_dir().join("adblock_cache.dat");
+                let info = std::fs::metadata(&cache_file)
+                    .map(|m| format!("FlatBuffers cache: {} KB", m.len() / 1024))
+                    .unwrap_or_else(|_| "FlatBuffers cache: in-memory / pending".to_owned());
+                ui.ctx()
+                    .data_mut(|d| d.insert_temp(cache_meta_id, (now, info.clone())));
+                info
+            });
         settings_row(ui, p, "Filter lists", Some(&cache_info), |ui| {
             if action_button(ui, p, "Update filter lists now", false).clicked() {
                 actions.push(UiAction::UpdateFilterListsNow);

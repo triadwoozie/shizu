@@ -32,36 +32,40 @@ impl LruDiscardScheduler {
     /// down toward `policy.max_live_tabs`, skipping all protected tabs.
     #[must_use]
     pub fn select_candidates(state: &BrowserState, policy: DiscardPolicy) -> Vec<TabId> {
-        let live_tabs: Vec<_> = state
+        let live_count = state
             .tabs()
             .filter(|tab| tab.lifecycle == TabLifecycle::Live)
-            .collect();
+            .count();
 
-        if live_tabs.len() <= policy.max_live_tabs {
+        if live_count <= policy.max_live_tabs {
             return Vec::new();
         }
 
-        let excess = live_tabs.len() - policy.max_live_tabs;
+        let excess = live_count - policy.max_live_tabs;
         let limit = policy
             .max_discards_per_pass
             .map_or(excess, |cap| excess.min(cap));
+        if limit == 0 {
+            return Vec::new();
+        }
 
-        let mut eligible: Vec<_> = live_tabs
-            .into_iter()
+        let mut eligible: Vec<_> = state
+            .tabs()
             .filter(|tab| {
-                !tab.protection.is_protected(policy.protect_muted_audio)
+                tab.lifecycle == TabLifecycle::Live
+                    && !tab.protection.is_protected(policy.protect_muted_audio)
                     && !state
                         .workspace(tab.workspace_id)
                         .is_some_and(|ws| ws.exempt_from_discard)
             })
             .collect();
 
-        eligible.sort_by_key(|tab| (tab.last_accessed_seq, tab.id));
+        if eligible.len() > limit {
+            eligible.select_nth_unstable_by_key(limit, |tab| (tab.last_accessed_seq, tab.id));
+            eligible.truncate(limit);
+        }
+        eligible.sort_unstable_by_key(|tab| (tab.last_accessed_seq, tab.id));
 
-        eligible
-            .into_iter()
-            .take(limit)
-            .map(|tab| tab.id)
-            .collect()
+        eligible.into_iter().map(|tab| tab.id).collect()
     }
 }

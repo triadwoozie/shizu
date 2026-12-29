@@ -933,38 +933,50 @@ fn cover_uv(box_size: Vec2, img_size: Vec2) -> Rect {
 
 fn new_tab_bg_texture(ctx: &egui::Context, path: &str) -> Option<egui::TextureHandle> {
     let key = Id::unique("new_tab_bg_tex");
-    let cached = ctx.data(|d| d.get_temp::<(String, egui::TextureHandle)>(key));
-    if let Some((cached_path, tex)) = cached {
+    if let Some((cached_path, cached_tex)) =
+        ctx.data(|d| d.get_temp::<(String, Option<egui::TextureHandle>)>(key))
+    {
         if cached_path == path {
-            return Some(tex);
+            return cached_tex;
         }
     }
     // Decode PNG natively; for JPG/WebP convert via ffmpeg/magick to PNG bytes if installed.
     let img = match image::open(path) {
-        Ok(i) => i.into_rgba8(),
-        Err(_) => {
-            let png_bytes = std::process::Command::new("ffmpeg")
-                .args(["-loglevel", "quiet", "-i", path, "-f", "image2pipe", "-vcodec", "png", "-"])
-                .output()
-                .ok()
-                .filter(|o| o.status.success() && !o.stdout.is_empty())
-                .map(|o| o.stdout)
-                .or_else(|| {
-                    std::process::Command::new("magick")
-                        .args([path, "png:-"])
-                        .output()
-                        .ok()
-                        .filter(|o| o.status.success() && !o.stdout.is_empty())
-                        .map(|o| o.stdout)
-                })?;
-            image::load_from_memory(&png_bytes).ok()?.into_rgba8()
-        }
+        Ok(i) => Some(i.into_rgba8()),
+        Err(_) => std::process::Command::new("ffmpeg")
+            .args([
+                "-loglevel",
+                "quiet",
+                "-i",
+                path,
+                "-f",
+                "image2pipe",
+                "-vcodec",
+                "png",
+                "-",
+            ])
+            .output()
+            .ok()
+            .filter(|o| o.status.success() && !o.stdout.is_empty())
+            .map(|o| o.stdout)
+            .or_else(|| {
+                std::process::Command::new("magick")
+                    .args([path, "png:-"])
+                    .output()
+                    .ok()
+                    .filter(|o| o.status.success() && !o.stdout.is_empty())
+                    .map(|o| o.stdout)
+            })
+            .and_then(|png_bytes| image::load_from_memory(&png_bytes).ok())
+            .map(|i| i.into_rgba8()),
     };
-    let size = [img.width() as usize, img.height() as usize];
-    let color_img = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
-    let tex = ctx.load_texture("new_tab_bg", color_img, egui::TextureOptions::LINEAR);
+    let tex = img.map(|img| {
+        let size = [img.width() as usize, img.height() as usize];
+        let color_img = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
+        ctx.load_texture("new_tab_bg", color_img, egui::TextureOptions::LINEAR)
+    });
     ctx.data_mut(|d| d.insert_temp(key, (path.to_owned(), tex.clone())));
-    Some(tex)
+    tex
 }
 
 pub(crate) fn shizu_logo_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {

@@ -600,7 +600,10 @@ impl BrowserApp {
             needs_recreate,
         ) {
             eprintln!("[shizu] DMA-BUF copy failed: {err}");
-        } else if std::env::var("SHIZU_PERF_LOG").as_deref() == Ok("1") {
+        } else if {
+            static PERF_LOG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            *PERF_LOG.get_or_init(|| std::env::var("SHIZU_PERF_LOG").as_deref() == Ok("1"))
+        } {
             use std::sync::atomic::{AtomicU64, Ordering};
             static FRAMES: AtomicU64 = AtomicU64::new(0);
             static LAST_MS: AtomicU64 = AtomicU64::new(0);
@@ -706,11 +709,17 @@ impl BrowserApp {
                 },
             );
         } else {
+            let row_bytes = (frame.width as usize) * 4;
             for r in &frame.dirty_rects {
-                let start = ((r.y as usize) * (frame.width as usize) + (r.x as usize)) * 4;
+                if r.width == 0 || r.height == 0 {
+                    continue;
+                }
+                let start = (r.y as usize) * row_bytes + (r.x as usize) * 4;
                 if start >= frame.bgra.len() {
                     continue;
                 }
+                let needed = (r.height as usize - 1) * row_bytes + (r.width as usize) * 4;
+                let end = (start + needed).min(frame.bgra.len());
                 render_state.queue.write_texture(
                     wgpu::TexelCopyTextureInfo {
                         texture: &tex._texture,
@@ -722,11 +731,11 @@ impl BrowserApp {
                         },
                         aspect: wgpu::TextureAspect::All,
                     },
-                    &frame.bgra[start..],
+                    &frame.bgra[start..end],
                     wgpu::TexelCopyBufferLayout {
                         offset: 0,
                         bytes_per_row: Some(frame.width * 4),
-                        rows_per_image: Some(frame.height),
+                        rows_per_image: Some(r.height),
                     },
                     wgpu::Extent3d {
                         width: r.width,
@@ -1105,6 +1114,23 @@ impl BrowserApp {
         save_history(&self.history);
     }
 
+    /// Runs the LRU discard scheduler automatically when live tabs exceed `lru_max_live_tabs`.
+    fn enforce_lru_discard_limit(&mut self) {
+        let evicted = self.state.run_discard_pass(DiscardPolicy {
+            max_live_tabs: self.config.lru_max_live_tabs.max(1),
+            max_discards_per_pass: None,
+            protect_muted_audio: false,
+        });
+        #[cfg(feature = "cef")]
+        if let Some(cef) = &self.cef_host {
+            for tab_id in evicted {
+                cef.discard_tab(tab_id);
+            }
+        }
+        #[cfg(not(feature = "cef"))]
+        let _ = evicted;
+    }
+
     fn open_or_focus_internal(&mut self, url: &str, title: &str) {
         let active_ws = self.state.active_workspace_id();
         let existing = self
@@ -1279,6 +1305,7 @@ impl BrowserApp {
                 UiAction::NewTab => {
                     let ws = self.state.active_workspace_id();
                     self.state.open_tab(ws, "New Tab", "", true);
+                    self.enforce_lru_discard_limit();
                     self.sync_url_draft();
                     self.activate_cef_for_current_tab();
                     self.focus_url_bar();
@@ -1685,6 +1712,10 @@ impl BrowserApp {
                 UiAction::SetDownloadDir(dir) => {
                     self.config.custom_download_dir = dir;
                     save_settings(&self.config);
+                    #[cfg(feature = "cef")]
+                    if let Some(cef) = &self.cef_host {
+                        cef.update_settings_snapshot(&self.config);
+                    }
                 }
                 UiAction::ToggleHardwareAccel => {
                     self.config.hardware_accel = !self.config.hardware_accel;
@@ -2116,6 +2147,10 @@ impl BrowserApp {
                             };
                             self.config.set_site_permission(&prompt.origin, &prompt.perm_key, dec);
                             save_settings(&self.config);
+                            #[cfg(feature = "cef")]
+                            if let Some(cef) = &self.cef_host {
+                                cef.update_settings_snapshot(&self.config);
+                            }
                         }
                     }
                     #[cfg(feature = "cef")]
@@ -2128,6 +2163,10 @@ impl BrowserApp {
                 UiAction::RevokeSitePermission { origin, key } => {
                     self.config.revoke_site_permission(&origin, &key);
                     save_settings(&self.config);
+                    #[cfg(feature = "cef")]
+                    if let Some(cef) = &self.cef_host {
+                        cef.update_settings_snapshot(&self.config);
+                    }
                 }
                 UiAction::SetSitePermission {
                     origin,
@@ -2170,6 +2209,10 @@ impl BrowserApp {
                 UiAction::ClearAllSitePermissions => {
                     self.config.site_permissions.clear();
                     save_settings(&self.config);
+                    #[cfg(feature = "cef")]
+                    if let Some(cef) = &self.cef_host {
+                        cef.update_settings_snapshot(&self.config);
+                    }
                 }
                 UiAction::CheckAppUpdate => {
                     self.updater.check_app(self.egui_ctx.clone());
@@ -2835,7 +2878,7 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
             .with_title("Shizu")
             .with_window_icon(load_shizu_window_icon())
             .with_decorations(false)
-            .with_transparent(true)
+            .with_transparent(self.config.window_blur)
             .with_inner_size(LogicalSize::new(1280.0, 800.0));
         #[cfg(target_os = "linux")]
         {
@@ -2889,6 +2932,7 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
                         60
                     };
                     host.set_target_fps(detected_fps);
+                    host.update_settings_snapshot(&self.config);
                     for ext in &self.config.unpacked_extensions {
                         if std::path::Path::new(ext).join("manifest.json").is_file() {
                             host.load_unpacked_extension(ext);
@@ -3043,8 +3087,8 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
                                         self.adaptive_current[i][c] += diff * alpha_t;
                                     }
                                 }
-                                if max_diff > 0.8 {
-                                    ui.ctx().request_repaint();
+                                if max_diff > 1.5 {
+                                    ui.ctx().request_repaint_after(Duration::from_millis(16));
                                 }
                             }
                             paint_adaptive_gradient(ui.ctx(), &self.adaptive_current, grad_alpha);

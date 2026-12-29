@@ -156,12 +156,29 @@ struct CefShared {
     view_width: u32,
     view_height: u32,
     scale_factor: f32,
+    cached_download_dir: String,
+    cached_site_permissions: HashMap<String, HashMap<String, crate::config::PermissionDecision>>,
 }
 
 impl CefShared {
     fn is_active(&self, tab_id: TabId) -> bool {
         self.active_tab == Some(tab_id)
     }
+
+    fn site_permission(
+        &self,
+        origin: &str,
+        perm_key: &str,
+    ) -> Option<crate::config::PermissionDecision> {
+        self.cached_site_permissions
+            .get(origin)
+            .and_then(|m| m.get(perm_key).copied())
+    }
+}
+
+fn shizu_perf_log() -> bool {
+    static PERF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *PERF.get_or_init(|| std::env::var("SHIZU_PERF_LOG").as_deref() == Ok("1"))
 }
 
 #[derive(Clone)]
@@ -251,9 +268,18 @@ wrap_app! {
                         );
                     }
                 }
+                #[cfg(target_os = "linux")]
                 let mut features = String::from(
                     "AcceleratedVideoDecodeLinuxGL,AcceleratedVideoDecodeLinuxZeroCopyGL",
                 );
+                #[cfg(not(target_os = "linux"))]
+                let mut features = String::new();
+                let push_feature = |s: &mut String, f: &str| {
+                    if !s.is_empty() {
+                        s.push(',');
+                    }
+                    s.push_str(f);
+                };
                 let allow_vulkan = cfg.experimental_webgpu
                     && (cfg.ozone_platform == crate::config::OzonePlatform::X11
                         || use_x11_for_vulkan
@@ -261,10 +287,10 @@ wrap_app! {
                 if cfg.experimental_webgpu {
                     cmd.append_switch(Some(&CefString::from("enable-unsafe-webgpu")));
                     if allow_vulkan {
-                        features.push_str(",Vulkan");
+                        push_feature(&mut features, "Vulkan");
                         cmd.append_switch(Some(&CefString::from("ignore-gpu-blocklist")));
                         if std::env::var("SHIZU_DMABUF").as_deref() == Ok("1") {
-                            features.push_str(",DefaultANGLEVulkan,VulkanFromANGLE");
+                            push_feature(&mut features, "DefaultANGLEVulkan,VulkanFromANGLE");
                             cmd.append_switch_with_value(
                                 Some(&CefString::from("use-angle")),
                                 Some(&CefString::from("vulkan")),
@@ -282,12 +308,14 @@ wrap_app! {
                 }
                 if cfg.theme != crate::config::ThemeMode::Light {
                     cmd.append_switch(Some(&CefString::from("force-dark-mode")));
-                    features.push_str(",WebUIDarkMode");
+                    push_feature(&mut features, "WebUIDarkMode");
                 }
-                cmd.append_switch_with_value(
-                    Some(&CefString::from("enable-features")),
-                    Some(&CefString::from(features.as_str())),
-                );
+                if !features.is_empty() {
+                    cmd.append_switch_with_value(
+                        Some(&CefString::from("enable-features")),
+                        Some(&CefString::from(features.as_str())),
+                    );
+                }
             }
         }
     }
@@ -336,7 +364,7 @@ wrap_render_handler! {
             if type_ != PaintElementType::VIEW || buffer.is_null() || width <= 0 || height <= 0 {
                 return;
             }
-            if std::env::var("SHIZU_PERF_LOG").as_deref() == Ok("1") {
+            if shizu_perf_log() {
                 static SW_COUNT: std::sync::atomic::AtomicU64 =
                     std::sync::atomic::AtomicU64::new(0);
                 let n = SW_COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
@@ -402,10 +430,38 @@ wrap_render_handler! {
                     };
 
                     if let Some(frame) = &mut tb.cached_frame {
-                        frame.width = w;
-                        frame.height = h;
-                        frame.bgra.clear();
-                        frame.bgra.extend_from_slice(slice);
+                        let same_size =
+                            frame.width == w && frame.height == h && frame.bgra.len() == slice.len();
+                        let dirty_area: u64 = merged_rects
+                            .iter()
+                            .map(|r| (r.width as u64) * (r.height as u64))
+                            .sum();
+                        let total_area = (w as u64) * (h as u64);
+                        let copy_partial = same_size
+                            && !merged_rects.is_empty()
+                            && !tb.frame_dirty
+                            && dirty_area * 2 < total_area;
+
+                        if copy_partial {
+                            let row_bytes = (w as usize) * 4;
+                            for r in &merged_rects {
+                                let x_off = (r.x as usize) * 4;
+                                let span = (r.width as usize) * 4;
+                                for dy in 0..r.height as usize {
+                                    let row_start = (r.y as usize + dy) * row_bytes + x_off;
+                                    let row_end = row_start + span;
+                                    if row_end <= slice.len() {
+                                        frame.bgra[row_start..row_end]
+                                            .copy_from_slice(&slice[row_start..row_end]);
+                                    }
+                                }
+                            }
+                        } else {
+                            frame.width = w;
+                            frame.height = h;
+                            frame.bgra.clear();
+                            frame.bgra.extend_from_slice(slice);
+                        }
                         frame.dirty_rects = merged_rects;
                     } else {
                         tb.cached_frame = Some(OsrFrame {
@@ -449,7 +505,7 @@ wrap_render_handler! {
             let Some(info) = info else {
                 return;
             };
-            if std::env::var("SHIZU_PERF_LOG").as_deref() == Ok("1") {
+            if shizu_perf_log() {
                 static ACC_COUNT: std::sync::atomic::AtomicU64 =
                     std::sync::atomic::AtomicU64::new(0);
                 let n = ACC_COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
@@ -793,12 +849,10 @@ function pruneAds(obj){
 // 1. Intercept JSON.parse (catches inline <script>, fetch.json(), and XHR JSON responses at zero overhead)
 try{
   const origParse=JSON.parse;
-  JSON.parse=function(){
+  JSON.parse=function(text){
     const res=origParse.apply(this,arguments);
-    if(res&&typeof res==='object'){
-      if('adPlacements' in res||'playerAds' in res||'adSlots' in res||'playerResponse' in res){
-        pruneAds(res);
-      }
+    if(typeof text==='string'&&text.length>64&&(text.indexOf('adPlacements')!==-1||text.indexOf('playerAds')!==-1||text.indexOf('adSlots')!==-1||text.indexOf('playerResponse')!==-1)){
+      pruneAds(res);
     }
     return res;
   };
@@ -882,12 +936,14 @@ function cleanFeedAds(){
     var hasGhost=!!document.querySelector('ytd-ghost-grid-renderer');
     if(!hasGhost){
       var cards=document.querySelectorAll('ytd-rich-item-renderer');
+      var toRemove=[];
       for(var j=0;j<cards.length;j++){
         var c=cards[j];
-        if(c.offsetWidth>40 && !c.querySelector('ytd-rich-grid-media,ytd-rich-grid-slim-media,yt-lockup-view-model,ytd-reel-item-renderer,ytd-video-renderer,a#thumbnail,img#img')){
-          c.remove();
+        if(c.childElementCount>0 && !c.querySelector('ytd-rich-grid-media,ytd-rich-grid-slim-media,yt-lockup-view-model,ytd-reel-item-renderer,ytd-video-renderer,a#thumbnail,img#img')){
+          toRemove.push(c);
         }
       }
+      for(var k=0;k<toRemove.length;k++){toRemove[k].remove();}
     }
   }catch(_){}
 }
@@ -921,8 +977,8 @@ injectCss();
 if(document.documentElement){
   new MutationObserver(scheduleClean).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});
 }
-setInterval(fastSkipAd,120);
-setInterval(cleanFeedAds,2000);
+setInterval(fastSkipAd,500);
+setInterval(cleanFeedAds,3000);
 })();"#;
         let yt_code = CefString::from(yt_script);
         let yt_url = CefString::from("adblock://youtube");
@@ -1039,19 +1095,25 @@ ensureBanner();
         return;
     }
 
-    let joined: String = cosmetic
-        .hide_selectors
-        .into_iter()
-        .take(1500)
-        .collect::<Vec<_>>()
-        .join(",");
-    let css = format!("{joined}{{display:none!important;}}");
-    let escaped = escape_js_single_quoted(&css)
-        .replace('\n', "\\n")
-        .replace('\r', "");
-    let script = format!(
-        "(function(){{var s=document.getElementById('__adblock_cosmetic');if(!s){{s=document.createElement('style');s.id='__adblock_cosmetic';(document.head||document.documentElement).appendChild(s);}}s.textContent='{escaped}';}})();"
-    );
+    const PREFIX: &str = "(function(){var s=document.getElementById('__adblock_cosmetic');if(!s){s=document.createElement('style');s.id='__adblock_cosmetic';(document.head||document.documentElement).appendChild(s);}s.textContent='";
+    const SUFFIX: &str = "{display:none!important;}';})();";
+    let mut script = String::with_capacity(PREFIX.len() + SUFFIX.len() + 2048);
+    script.push_str(PREFIX);
+    for (idx, sel) in cosmetic.hide_selectors.into_iter().take(1500).enumerate() {
+        if idx > 0 {
+            script.push(',');
+        }
+        for ch in sel.chars() {
+            match ch {
+                '\\' => script.push_str("\\\\"),
+                '\'' => script.push_str("\\'"),
+                '\n' => script.push_str("\\n"),
+                '\r' => {}
+                _ => script.push(ch),
+            }
+        }
+    }
+    script.push_str(SUFFIX);
     let code = CefString::from(script.as_str());
     let script_url = CefString::from("adblock://cosmetic");
     frame.execute_java_script(Some(&code), Some(&script_url), 1);
@@ -1462,11 +1524,17 @@ wrap_download_handler! {
             suggested_name: Option<&CefString>,
             callback: Option<&mut BeforeDownloadCallback>,
         ) -> i32 {
-            let cfg = crate::storage::load_settings();
-            let dir = if cfg.custom_download_dir.trim().is_empty() {
+            let custom_dir = self
+                .shared
+                .inner
+                .lock()
+                .unwrap()
+                .cached_download_dir
+                .clone();
+            let dir = if custom_dir.trim().is_empty() {
                 downloads_dir()
             } else {
-                std::path::PathBuf::from(cfg.custom_download_dir.trim())
+                std::path::PathBuf::from(custom_dir.trim())
             };
             let _ = std::fs::create_dir_all(&dir);
             let suggested = suggested_name
@@ -1631,7 +1699,13 @@ wrap_permission_handler! {
                 .unwrap_or_else(|| "this site".to_owned());
             let (perm_key, label) = describe_media_permissions(requested_permissions);
 
-            if let Some(decision) = crate::storage::load_settings().get_site_permission(&origin, &perm_key) {
+            let cached_dec = self
+                .shared
+                .inner
+                .lock()
+                .unwrap()
+                .site_permission(&origin, &perm_key);
+            if let Some(decision) = cached_dec {
                 match decision {
                     crate::config::PermissionDecision::Allow => cb.cont(requested_permissions),
                     crate::config::PermissionDecision::Block => cb.cancel(),
@@ -1679,7 +1753,13 @@ wrap_permission_handler! {
                 .unwrap_or_else(|| "this site".to_owned());
             let (perm_key, label) = describe_prompt_permissions(requested_permissions);
 
-            if let Some(decision) = crate::storage::load_settings().get_site_permission(&origin, &perm_key) {
+            let cached_dec = self
+                .shared
+                .inner
+                .lock()
+                .unwrap()
+                .site_permission(&origin, &perm_key);
+            if let Some(decision) = cached_dec {
                 let res = match decision {
                     crate::config::PermissionDecision::Allow => PermissionRequestResult::ACCEPT,
                     crate::config::PermissionDecision::Block => PermissionRequestResult::DENY,
@@ -2278,6 +2358,13 @@ impl CefHost {
         }
     }
 
+    /// Updates the in-memory settings snapshot used by CEF download and permission callbacks.
+    pub fn update_settings_snapshot(&self, config: &crate::config::UiConfig) {
+        let mut guard = self.shared.inner.lock().unwrap();
+        guard.cached_download_dir = config.custom_download_dir.clone();
+        guard.cached_site_permissions = config.site_permissions.clone();
+    }
+
     /// Switches the active foreground tab, hiding the previous tab and returning any cached frame.
     pub fn set_active_tab(&self, next_tab: Option<TabId>) -> Option<(OsrFrame, CursorIcon)> {
         let (prev_browser, next_browser, cached) = {
@@ -2285,13 +2372,7 @@ impl CefHost {
             let prev = guard.active_tab;
             guard.last_sample_at = None;
             if prev == next_tab {
-                let cached = next_tab.and_then(|id| {
-                    guard
-                        .tabs
-                        .get(&id)
-                        .and_then(|tb| tb.cached_frame.clone().map(|f| (f, tb.cursor)))
-                });
-                return cached;
+                return None;
             }
             guard.active_tab = next_tab;
 

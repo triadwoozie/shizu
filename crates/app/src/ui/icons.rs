@@ -155,12 +155,15 @@ pub fn paint_spinner(ui: &Ui, center: Pos2, radius: f32, tint: Color32) {
 
     // Rotating arc
     let segs = 18usize;
-    let pts: Vec<Pos2> = (0..=segs)
-        .map(|i| {
-            let a = start_angle + (i as f32 / segs as f32) * sweep;
-            egui::pos2(center.x + a.cos() * radius, center.y + a.sin() * radius)
-        })
-        .collect();
+    let mut pts = Vec::with_capacity(segs + 1);
+    for i in 0..=segs {
+        let a = start_angle + (i as f32 / segs as f32) * sweep;
+        pts.push(egui::pos2(
+            center.x + a.cos() * radius,
+            center.y + a.sin() * radius,
+        ));
+    }
     painter.add(egui::Shape::line(pts, egui::Stroke::new(1.9, tint)));
-    ui.ctx().request_repaint();
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_millis(16));
 }

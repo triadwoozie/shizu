@@ -53,6 +53,7 @@ impl DmabufFrame {
 struct BlitState {
     queue_family: u32,
     has_foreign_queue: bool,
+    mem_props: vk::PhysicalDeviceMemoryProperties,
     cmd_pool: vk::CommandPool,
     cmd_buf: vk::CommandBuffer,
     fence: vk::Fence,
@@ -104,13 +105,14 @@ fn create_dmabuf_wgpu_setup() -> Result<WgpuSetupExisting, String> {
     let features = wgpu::Features::default();
     let limits = wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits());
 
-    let (device, queue, queue_family, has_foreign_queue, cmd_pool, cmd_buf, fence) = unsafe {
+    let (device, queue, queue_family, has_foreign_queue, mem_props, cmd_pool, cmd_buf, fence) = unsafe {
         let hal_adapter = adapter
             .as_hal::<wgpu_hal::api::Vulkan>()
             .ok_or_else(|| "adapter is not Vulkan".to_owned())?;
 
         let raw_instance = hal_adapter.shared_instance().raw_instance();
         let phys = hal_adapter.raw_physical_device();
+        let mem_props = raw_instance.get_physical_device_memory_properties(phys);
 
         let avail_exts = raw_instance
             .enumerate_device_extension_properties(phys)
@@ -212,6 +214,7 @@ fn create_dmabuf_wgpu_setup() -> Result<WgpuSetupExisting, String> {
             queue,
             family_index,
             has_foreign_queue,
+            mem_props,
             cmd_pool,
             cmd_buf,
             fence,
@@ -221,6 +224,7 @@ fn create_dmabuf_wgpu_setup() -> Result<WgpuSetupExisting, String> {
     let _ = BLIT_STATE.set(std::sync::Mutex::new(Some(BlitState {
         queue_family,
         has_foreign_queue,
+        mem_props,
         cmd_pool,
         cmd_buf,
         fence,
@@ -298,8 +302,6 @@ pub fn copy_dmabuf_to_texture(
         })?;
 
         let raw_device = hal_device.raw_device();
-        let raw_instance = hal_device.shared_instance().raw_instance();
-        let phys = hal_device.raw_physical_device();
         let dst_vk_image = dst_hal.raw_handle();
 
         // DRM_FORMAT_MOD_INVALID (0x00ffffffffffffff) means implicit/unspecified modifier.
@@ -353,7 +355,7 @@ pub fn copy_dmabuf_to_texture(
         })?;
 
         let mem_req = raw_device.get_image_memory_requirements(src_image);
-        let mem_props = raw_instance.get_physical_device_memory_properties(phys);
+        let mem_props = &bs.mem_props;
         let Some(mem_type_idx) = (0..mem_props.memory_type_count)
             .find(|&i| {
                 (mem_req.memory_type_bits & (1 << i)) != 0
@@ -531,7 +533,8 @@ pub fn copy_dmabuf_to_texture(
         raw_device.destroy_image(src_image, None);
         raw_device.free_memory(src_memory, None);
         let t_total = t0.elapsed();
-        if std::env::var("SHIZU_PERF_LOG").as_deref() == Ok("1") {
+        static PERF_LOG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *PERF_LOG.get_or_init(|| std::env::var("SHIZU_PERF_LOG").as_deref() == Ok("1")) {
             eprintln!(
                 "[shizu-dmabuf] poll={:.2}ms import={:.2}ms gpu_wait={:.2}ms total={:.2}ms",
                 t_poll.as_secs_f64() * 1000.0,

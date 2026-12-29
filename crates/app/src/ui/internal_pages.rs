@@ -2266,7 +2266,8 @@ fn show_welcome_page(
     let anim_t = ((now - changed_at) / 0.28).clamp(0.0, 1.0) as f32;
     let eased = 1.0 - (1.0 - anim_t).powi(3);
     if anim_t < 1.0 {
-        ui.ctx().request_repaint();
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(16));
     }
     let slide_dir = if step >= prev_step { 1.0 } else { -1.0 };
     let slide_y = (1.0 - eased) * 14.0 * slide_dir;

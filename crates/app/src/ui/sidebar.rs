@@ -647,7 +647,8 @@ pub fn show_vertical_tab_rail(
                         });
 
                         if let Some(drag_id) = anim.dragging_tab {
-                            ui.ctx().request_repaint();
+                            ui.ctx()
+                                .request_repaint_after(std::time::Duration::from_millis(16));
                             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                             let pointer_pos = ui.input(|i| i.pointer.interact_pos());
                             let rail_rect = ui.max_rect();
@@ -2191,9 +2192,6 @@ pub(crate) fn reload_icon_button(
     };
 
     icons::paint(ui, rect.center(), IconKind::Reload, tint);
-    if is_loading {
-        ui.ctx().request_repaint();
-    }
     resp.on_hover_text("Reload (Ctrl+R)")
 }
 

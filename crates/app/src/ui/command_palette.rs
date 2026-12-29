@@ -43,28 +43,53 @@ struct PaletteEntry {
     action: UiAction,
 }
 
+fn contains_ascii_icase(haystack: &str, needle_lower: &str) -> bool {
+    if needle_lower.is_empty() {
+        return true;
+    }
+    let hb = haystack.as_bytes();
+    let nb = needle_lower.as_bytes();
+    if nb.len() > hb.len() {
+        return false;
+    }
+    hb.windows(nb.len())
+        .any(|w| w.iter().zip(nb).all(|(a, b)| a.to_ascii_lowercase() == *b))
+}
+
+fn truncate_ellipsis(s: &str, max_chars: usize) -> std::borrow::Cow<'_, str> {
+    if s.chars().count() <= max_chars {
+        return std::borrow::Cow::Borrowed(s);
+    }
+    let cut = s
+        .char_indices()
+        .nth(max_chars.saturating_sub(1))
+        .map_or(s.len(), |(i, _)| i);
+    std::borrow::Cow::Owned(format!("{}…", &s[..cut]))
+}
+
 fn build_entries(state: &BrowserState, query: &str) -> Vec<PaletteEntry> {
+    const MAX_ENTRIES: usize = 12;
     let q = query.trim().to_ascii_lowercase();
     let matches = |label: &str, detail: &str| {
-        if q.is_empty() {
-            return true;
-        }
-        label.to_ascii_lowercase().contains(&q) || detail.to_ascii_lowercase().contains(&q)
+        q.is_empty() || contains_ascii_icase(label, &q) || contains_ascii_icase(detail, &q)
     };
 
-    let mut entries = Vec::new();
+    let mut entries = Vec::with_capacity(MAX_ENTRIES);
 
-    // Open tabs
+    // Open tabs (filter before allocating; stop at MAX_ENTRIES).
     for tab in state.tabs() {
-        let label = if tab.title.is_empty() {
-            tab.url.clone()
+        if entries.len() >= MAX_ENTRIES {
+            return entries;
+        }
+        let label_ref = if tab.title.is_empty() {
+            tab.url.as_str()
         } else {
-            tab.title.clone()
+            tab.title.as_str()
         };
-        if matches(&label, &tab.url) {
+        if matches(label_ref, tab.url.as_str()) {
             entries.push(PaletteEntry {
                 kind: "TAB",
-                label,
+                label: label_ref.to_owned(),
                 detail: tab.url.clone(),
                 action: UiAction::ActivateTab(tab.id),
             });
@@ -73,14 +98,16 @@ fn build_entries(state: &BrowserState, query: &str) -> Vec<PaletteEntry> {
 
     // Workspaces
     for ws in state.workspaces() {
+        if entries.len() >= MAX_ENTRIES {
+            return entries;
+        }
         let (live, total) = state.workspace_tab_counts(ws.id);
         let exempt = if ws.exempt_from_discard { " · kept" } else { "" };
-        let detail = format!("{live}/{total} live{exempt}");
-        if matches(&ws.name, &detail) {
+        if q.is_empty() || contains_ascii_icase(&ws.name, &q) {
             entries.push(PaletteEntry {
                 kind: "WS",
                 label: format!("Switch to workspace: {}", ws.name),
-                detail,
+                detail: format!("{live}/{total} live{exempt}"),
                 action: UiAction::SwitchWorkspace(ws.id),
             });
         }
@@ -333,13 +360,9 @@ pub fn show_command_palette(
                                     ui.with_layout(
                                         Layout::right_to_left(Align::Center),
                                         |ui| {
-                                            let detail = if entry.detail.len() > 30 {
-                                                format!("{}…", &entry.detail[..29])
-                                            } else {
-                                                entry.detail.clone()
-                                            };
+                                            let detail = truncate_ellipsis(&entry.detail, 30);
                                             ui.label(
-                                                RichText::new(detail)
+                                                RichText::new(detail.as_ref())
                                                     .size(10.0)
                                                     .color(p.text_secondary),
                                             );
