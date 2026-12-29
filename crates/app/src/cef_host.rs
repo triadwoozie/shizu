@@ -1184,9 +1184,47 @@ wrap_life_span_handler! {
                 if _target_disposition == WindowOpenDisposition::NEW_POPUP
                     && !trimmed.is_empty()
                 {
+                    let (req_w, req_h) = _popup_features
+                        .map(|pf| {
+                            let w = if pf.width_set != 0 && pf.width > 0 {
+                                pf.width.clamp(320, 1400)
+                            } else {
+                                520
+                            };
+                            let h = if pf.height_set != 0 && pf.height > 0 {
+                                pf.height.clamp(320, 1000)
+                            } else {
+                                680
+                            };
+                            (w, h)
+                        })
+                        .unwrap_or((520, 680));
                     if let Some(wi) = _window_info {
                         wi.windowless_rendering_enabled = 0;
-                        wi.runtime_style = RuntimeStyle::CHROME;
+                        wi.shared_texture_enabled = 0;
+                        wi.runtime_style = RuntimeStyle::ALLOY;
+                        wi.bounds = cef::Rect {
+                            x: wi.bounds.x,
+                            y: wi.bounds.y,
+                            width: req_w,
+                            height: req_h,
+                        };
+                        wi.window_name = CefString::from("Shizu Popup");
+                    }
+                    if let Some(settings) = _settings {
+                        settings.windowless_frame_rate = 60;
+                    }
+                    // Replace client with a dedicated non-OSR popup client so the windowed
+                    // popup never inherits OsrRenderHandler or overwrites self.tab_id's browser.
+                    if let Some(client_out) = _client {
+                        *client_out = Some(StandalonePopupClient::new(
+                            StandalonePopupLifeSpanHandler::new(),
+                        ));
+                    }
+                    if std::env::var_os("SHIZU_DEBUG_POPUP").is_some() {
+                        eprintln!(
+                            "[shizu] on_before_popup: NEW_POPUP url={trimmed} style=ALLOY size=({req_w}x{req_h})"
+                        );
                     }
                     return 0;
                 }
@@ -1250,6 +1288,10 @@ wrap_resource_request_handler! {
 
             let url = CefString::from(&req.url()).to_string();
             let lower_url = url.to_ascii_lowercase();
+            // Never run adblock/request hooks on extension pages or resources.
+            if lower_url.starts_with("chrome-extension://") {
+                return ReturnValue::CONTINUE;
+            }
             if rt == ResourceType::MEDIA
                 && (lower_url.contains("cdninstagram.com")
                     || lower_url.contains("fbcdn.net")
@@ -2135,6 +2177,40 @@ wrap_keyboard_handler! {
                 }
             }
             0
+        }
+    }
+}
+
+wrap_life_span_handler! {
+    struct StandalonePopupLifeSpanHandler;
+
+    impl LifeSpanHandler {
+        fn on_after_created(&self, browser: Option<&mut Browser>) {
+            if let Some(b) = browser {
+                if std::env::var_os("SHIZU_DEBUG_POPUP").is_some() {
+                    eprintln!("[shizu] standalone_popup on_after_created: id={}", b.identifier());
+                }
+            }
+        }
+
+        fn on_before_close(&self, browser: Option<&mut Browser>) {
+            if let Some(b) = browser {
+                if std::env::var_os("SHIZU_DEBUG_POPUP").is_some() {
+                    eprintln!("[shizu] standalone_popup on_before_close: id={}", b.identifier());
+                }
+            }
+        }
+    }
+}
+
+wrap_client! {
+    struct StandalonePopupClient {
+        life_span: LifeSpanHandler,
+    }
+
+    impl Client {
+        fn life_span_handler(&self) -> Option<LifeSpanHandler> {
+            Some(self.life_span.clone())
         }
     }
 }

@@ -575,8 +575,8 @@ fn extension_click_routing_and_manifest_urls() {
     );
 
     // Manifest with 32-char Chrome ID directory parses MV3 action.default_popup and options_ui.page.
-    let ext_id = "abcdefghijklmnopabcdefghijklmnop";
-    let dir = std::env::temp_dir().join(format!("shizu_ext_test_{}", std::process::id())).join(ext_id);
+    let expected_id = "lkhibglpipabmpokebebeanofnkocccd";
+    let dir = std::env::temp_dir().join(format!("shizu_ext_test_{}", std::process::id())).join("sample-ext");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
@@ -585,20 +585,21 @@ fn extension_click_routing_and_manifest_urls() {
             "name": "Sample Ext",
             "version": "1.2.3",
             "manifest_version": 3,
+            "key": "YWJj",
             "action": { "default_popup": "popup.html" },
             "options_ui": { "page": "options.html" }
         }"#,
     )
     .unwrap();
     let info = read_extension_manifest(&dir.to_string_lossy());
-    assert_eq!(info.extension_id.as_deref(), Some(ext_id));
+    assert_eq!(info.extension_id.as_deref(), Some(expected_id));
     assert_eq!(
         info.popup_url().as_deref(),
-        Some("chrome-extension://abcdefghijklmnopabcdefghijklmnop/popup.html")
+        Some("chrome-extension://lkhibglpipabmpokebebeanofnkocccd/popup.html")
     );
     assert_eq!(
         info.options_url().as_deref(),
-        Some("chrome-extension://abcdefghijklmnopabcdefghijklmnop/options.html")
+        Some("chrome-extension://lkhibglpipabmpokebebeanofnkocccd/options.html")
     );
     let _ = std::fs::remove_dir_all(dir.parent().unwrap());
 }
@@ -811,4 +812,28 @@ fn density_metrics_scaling_order() {
     assert!(default.bookmarks_bar_height > compact.bookmarks_bar_height);
     assert!(comfortable.menu_row_height > default.menu_row_height);
     assert!(default.menu_row_height > compact.menu_row_height);
+}
+
+#[test]
+fn chromium_extension_id_derivation_matches_chrome() {
+    use crate::config::compute_chromium_extension_id;
+
+    // Without a "key" field, Chromium hashes the absolute directory path.
+    let no_key = serde_json::json!({ "name": "Dark Reader", "manifest_version": 3 });
+    assert_eq!(
+        compute_chromium_extension_id(
+            "/home/shane/.local/share/browser-profile/extensions/eimadpbcbfnmbkopoojfekhnkhdbieeh",
+            &no_key
+        ),
+        "eghgneleokomnkcabgplhhjfoeejalhk"
+    );
+
+    // With a "key" field, Chromium hashes the decoded DER public key bytes.
+    // Using "abc" base64 = "YWJj"; SHA256("abc")[:16] = ba7816bf8f01cfea414140de5dae2223
+    // -> mapped to 'a'..'p'.
+    let with_key = serde_json::json!({ "key": "YWJj" });
+    assert_eq!(
+        compute_chromium_extension_id("/tmp/any-folder-name", &with_key),
+        "lkhibglpipabmpokebebeanofnkocccd"
+    );
 }
