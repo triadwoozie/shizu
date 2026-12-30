@@ -750,10 +750,34 @@ fn show_horizontal_tab_strip(
                             );
                         }
 
-                        if !is_active && !next_is_active && !hovered && idx + 1 < ws.tab_ids.len() {
-                            let sx = (rect.right() + 1.0).round();
+                        let prev_hovered_tab = ui
+                            .ctx()
+                            .data(|d| d.get_temp::<Option<TabId>>(Id::unique("htab_hovered_id")).flatten());
+                        let next_is_hovered = ws
+                            .tab_ids
+                            .get(idx + 1)
+                            .is_some_and(|&nid| prev_hovered_tab == Some(nid));
+                        if hovered {
+                            ui.ctx().data_mut(|d| {
+                                d.insert_temp(Id::unique("htab_hovered_id"), Some(tab.id));
+                            });
+                        } else if prev_hovered_tab == Some(tab.id) {
+                            ui.ctx().data_mut(|d| {
+                                d.insert_temp(Id::unique("htab_hovered_id"), None::<TabId>);
+                            });
+                        }
+
+                        if !is_active
+                            && !next_is_active
+                            && !hovered
+                            && !next_is_hovered
+                            && idx + 1 < ws.tab_ids.len()
+                        {
+                            let sx = (rect.right() + gap * 0.5).round();
+                            let half_h = 7.5;
+                            let cy = rect.center().y;
                             ui.painter().line_segment(
-                                [pos2(sx, slot_rect.top() + 9.0), pos2(sx, slot_rect.bottom() - 9.0)],
+                                [pos2(sx, (cy - half_h).round()), pos2(sx, (cy + half_h).round())],
                                 Stroke::new(1.0, p.border),
                             );
                         }

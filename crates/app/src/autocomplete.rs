@@ -435,8 +435,7 @@ pub fn suggest_endpoint_url(engine: SearchEngine, query: &str) -> String {
         SearchEngine::Google => {
             format!("https://suggestqueries.google.com/complete/search?client=firefox&q={encoded}")
         }
-        // Brave's suggest endpoint requires an API key on the JSON API, so use DuckDuckGo's
-        // keyless public OpenSearch endpoint for non-Google engines.
+        // Non-Google default uses the keyless public OpenSearch suggest endpoint.
         _ => format!("https://duckduckgo.com/ac/?q={encoded}&type=list&kl=wt-wt"),
     }
 }
@@ -734,7 +733,8 @@ fn build_highlighted_job(
     job
 }
 
-/// Renders the Brave-style unified omnibox suggestion dropdown flush beneath `anchor_rect`.
+/// Renders the unified omnibox suggestion dropdown flush beneath `anchor_rect`,
+/// sharing a single continuous outer rounded-rect stroke with the input bar.
 #[allow(clippy::too_many_arguments)]
 pub fn show_omnibox_dropdown(
     ctx: &Context,
@@ -792,7 +792,7 @@ pub fn show_omnibox_dropdown(
             };
             Frame::new()
                 .fill(fade_color(p.popover_bg))
-                .stroke(Stroke::new(1.0, fade_color(p.border_contrast)))
+                .stroke(Stroke::NONE)
                 .corner_radius(bottom_rounding)
                 .shadow(shadow)
                 .inner_margin(Margin {
@@ -802,8 +802,8 @@ pub fn show_omnibox_dropdown(
                     bottom: 6,
                 })
                 .show(ui, |ui| {
-                    // Align outer edges flush with the omnibox pill above (6px pad each side + 1px stroke).
-                    let inner_w = (outer_w - 14.0).max(240.0);
+                    // Align outer edges flush with the omnibox pill above (6px pad each side).
+                    let inner_w = (outer_w - 12.0).max(240.0);
                     ui.set_width(inner_w);
                     ui.spacing_mut().item_spacing = Vec2::new(0.0, 2.0);
 
@@ -929,7 +929,21 @@ pub fn show_omnibox_dropdown(
                     }
                 });
         });
+    let dd_rect = area_resp.response.rect;
+    // Draw ONE continuous outer rounded border spanning both the input pill and the dropdown
+    // so there is zero corner spike or seam between them.
+    let union_rect = anchor_rect.union(dd_rect);
+    let fg_painter = ctx.layer_painter(egui::LayerId::new(
+        Order::Foreground,
+        Id::unique("omnibox_unified_border"),
+    ));
+    fg_painter.rect_stroke(
+        union_rect,
+        CornerRadius::same(card_radius),
+        Stroke::new(1.0, fade_color(p.border_contrast)),
+        egui::StrokeKind::Inside,
+    );
     ctx.data_mut(|d| {
-        d.insert_temp(Id::unique("omnibox_dropdown_rect"), area_resp.response.rect);
+        d.insert_temp(Id::unique("omnibox_dropdown_rect"), dd_rect);
     });
 }

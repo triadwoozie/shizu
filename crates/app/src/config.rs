@@ -1183,7 +1183,7 @@ pub fn host_cpu_info() -> (String, usize, &'static str) {
     (model, cores, tier)
 }
 
-/// Per-site tracker/ad blocking mode used by the Brave Shields-style popover.
+/// Per-site tracker/ad blocking mode used by the site shields popover.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TrackerBlockMode {

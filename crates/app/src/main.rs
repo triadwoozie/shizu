@@ -2204,6 +2204,51 @@ impl BrowserApp {
                     }
                     save_bookmarks(&self.bookmarks);
                 }
+                UiAction::ReorderBookmark { url, target_index } => {
+                    storage::reorder_root_bookmark(&mut self.bookmarks, &url, target_index);
+                    save_bookmarks(&self.bookmarks);
+                }
+                UiAction::MoveBookmarkToFolder { url, folder } => {
+                    let norm = folder.as_deref().and_then(storage::normalize_folder_path);
+                    if let Some(bm) = self.bookmarks.iter_mut().find(|b| b.url == url) {
+                        bm.folder = norm.clone();
+                        bm.pinned_to_bar = true;
+                        if let Some(f) = norm {
+                            self.anim.empty_bookmark_folders.retain(|ef| ef != &f);
+                        }
+                        save_bookmarks(&self.bookmarks);
+                    }
+                }
+                UiAction::MoveBookmarkToRootAt { url, target_index } => {
+                    storage::move_bookmark_to_root_at(&mut self.bookmarks, &url, target_index);
+                    self.anim.open_bookmark_folder = None;
+                    save_bookmarks(&self.bookmarks);
+                }
+                UiAction::OpenFolderInNewTabs(folder) => {
+                    let prefix = format!("{folder}/");
+                    let urls: Vec<String> = self
+                        .bookmarks
+                        .iter()
+                        .filter(|b| {
+                            b.folder
+                                .as_deref()
+                                .is_some_and(|f| f == folder || f.starts_with(&prefix))
+                        })
+                        .map(|b| b.url.clone())
+                        .collect();
+                    let ws = self.state.active_workspace_id();
+                    for raw_url in urls {
+                        let title = display_title_from_url(&raw_url);
+                        let new_id = self.state.open_tab(ws, title, raw_url.clone(), false);
+                        #[cfg(feature = "cef")]
+                        if let (Some(cef), Some(new_id)) = (&self.cef_host, new_id) {
+                            cef.ensure_tab(new_id, &raw_url);
+                        }
+                        #[cfg(not(feature = "cef"))]
+                        let _ = new_id;
+                    }
+                    changed = true;
+                }
                 UiAction::OpenBookmarkBackground(raw_url) => {
                     let ws = self.state.active_workspace_id();
                     let title = display_title_from_url(&raw_url);

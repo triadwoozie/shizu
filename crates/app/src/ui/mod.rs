@@ -143,6 +143,8 @@ pub struct SidebarAnimState {
     pub bookmark_folder_menu: Option<(Option<String>, Pos2)>,
     pub bookmark_folder_dialog: Option<(Option<String>, String, bool)>,
     pub empty_bookmark_folders: Vec<String>,
+    pub dragging_bookmark: Option<String>,
+    pub dragging_bookmark_start: Option<Pos2>,
     pub last_zoom_change: Option<Instant>,
 }
 
@@ -434,6 +436,19 @@ pub enum UiAction {
         new_name: String,
     },
     DeleteBookmarkFolder(String),
+    ReorderBookmark {
+        url: String,
+        target_index: usize,
+    },
+    MoveBookmarkToFolder {
+        url: String,
+        folder: Option<String>,
+    },
+    MoveBookmarkToRootAt {
+        url: String,
+        target_index: usize,
+    },
+    OpenFolderInNewTabs(String),
     OpenBookmarkBackground(String),
     UpdateBookmark {
         original_url: String,

@@ -981,7 +981,7 @@ fn autocomplete_rejects_mid_word_noise_and_caps_history_at_two() {
         .count();
     assert_eq!(live_count, 6, "all 6 live predictions should fit");
 
-    // 3. Keyless public endpoints are used (no Brave API-key endpoint).
+    // 3. Keyless public endpoints are used (no keyed API endpoint).
     assert!(suggest_endpoint_url(SearchEngine::BraveSearch, "rust")
         .starts_with("https://duckduckgo.com/ac/?q=rust"));
     assert!(suggest_endpoint_url(SearchEngine::Google, "rust")
@@ -1166,4 +1166,77 @@ fn per_site_shields_serde_overrides_and_forget_on_close() {
     state.close_tab(t2);
     assert!(should_forget_host_on_close(&state, "example.com", true));
     assert!(!should_forget_host_on_close(&state, "example.com", false));
+}
+
+#[test]
+fn bookmark_reorder_and_folder_move_preserve_order() {
+    use crate::storage::{reorder_root_bookmark, Bookmark};
+
+    let make = |title: &str, url: &str, folder: Option<&str>| Bookmark {
+        title: title.to_owned(),
+        url: url.to_owned(),
+        pinned_to_bar: true,
+        icon_only: false,
+        folder: folder.map(str::to_owned),
+    };
+
+    let mut list = vec![
+        make("A", "https://a.example", None),
+        make("F1", "https://f1.example", Some("Work")),
+        make("B", "https://b.example", None),
+        make("C", "https://c.example", None),
+    ];
+
+    // Move root bookmark A past B and C (root target index 3 = end of root list).
+    reorder_root_bookmark(&mut list, "https://a.example", 3);
+    let root_urls: Vec<&str> = list
+        .iter()
+        .filter(|b| b.folder.is_none())
+        .map(|b| b.url.as_str())
+        .collect();
+    assert_eq!(
+        root_urls,
+        vec!["https://b.example", "https://c.example", "https://a.example"]
+    );
+    // Folder item remains untouched in its folder.
+    assert!(list
+        .iter()
+        .any(|b| b.url == "https://f1.example" && b.folder.as_deref() == Some("Work")));
+
+    // Move B into Work folder, then back to root.
+    if let Some(b) = list.iter_mut().find(|b| b.url == "https://b.example") {
+        b.folder = Some("Work".to_owned());
+    }
+    assert_eq!(
+        list.iter().filter(|b| b.folder.as_deref() == Some("Work")).count(),
+        2
+    );
+    if let Some(b) = list.iter_mut().find(|b| b.url == "https://b.example") {
+        b.folder = None;
+    }
+    assert_eq!(
+        list.iter().filter(|b| b.folder.as_deref() == Some("Work")).count(),
+        1
+    );
+
+    // Move F1 out of folder directly to root index 0 using move_bookmark_to_root_at.
+    crate::storage::move_bookmark_to_root_at(&mut list, "https://f1.example", 0);
+    let root_urls_after: Vec<&str> = list
+        .iter()
+        .filter(|b| b.folder.is_none())
+        .map(|b| b.url.as_str())
+        .collect();
+    assert_eq!(
+        root_urls_after,
+        vec![
+            "https://f1.example",
+            "https://b.example",
+            "https://c.example",
+            "https://a.example"
+        ]
+    );
+    assert_eq!(
+        list.iter().filter(|b| b.folder.as_deref() == Some("Work")).count(),
+        0
+    );
 }

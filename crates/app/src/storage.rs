@@ -42,6 +42,55 @@ pub fn folder_display_name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }
 
+/// Reorders a pinned root bookmark (`url`) to `target_root_index` within the top-level
+/// pinned bookmarks list, preserving all other bookmarks and folder items in place.
+pub fn reorder_root_bookmark(bookmarks: &mut [Bookmark], url: &str, target_root_index: usize) {
+    let root_indices: Vec<usize> = bookmarks
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| {
+            b.pinned_to_bar && b.folder.as_deref().and_then(normalize_folder_path).is_none()
+        })
+        .map(|(i, _)| i)
+        .collect();
+    let Some(from_pos) = root_indices.iter().position(|&i| bookmarks[i].url == url) else {
+        return;
+    };
+    let clamped_target = target_root_index.min(root_indices.len());
+    let to_pos = if clamped_target > from_pos {
+        clamped_target.saturating_sub(1)
+    } else {
+        clamped_target
+    };
+    if from_pos == to_pos {
+        return;
+    }
+    let from_idx = root_indices[from_pos];
+    let to_idx = root_indices[to_pos];
+    let item = bookmarks[from_idx].clone();
+    if from_idx < to_idx {
+        for i in from_idx..to_idx {
+            bookmarks[i] = bookmarks[i + 1].clone();
+        }
+    } else {
+        for i in (to_idx + 1..=from_idx).rev() {
+            bookmarks[i] = bookmarks[i - 1].clone();
+        }
+    }
+    bookmarks[to_idx] = item;
+}
+
+/// Moves a bookmark out of any folder to the top-level bar (`folder = None`) at
+/// `target_root_index`, preserving the relative order of all other bookmarks.
+pub fn move_bookmark_to_root_at(bookmarks: &mut [Bookmark], url: &str, target_root_index: usize) {
+    let Some(idx) = bookmarks.iter().position(|b| b.url == url) else {
+        return;
+    };
+    bookmarks[idx].folder = None;
+    bookmarks[idx].pinned_to_bar = true;
+    reorder_root_bookmark(bookmarks, url, target_root_index);
+}
+
 const fn default_pinned_to_bar() -> bool {
     true
 }
