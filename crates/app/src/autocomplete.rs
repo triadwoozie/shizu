@@ -650,12 +650,16 @@ pub fn show_omnibox_dropdown(
                     ui.set_width((outer_w - 10.0).max(240.0));
                     ui.spacing_mut().item_spacing = Vec2::new(0.0, 2.0);
 
+                    let mut activated = false;
                     for (idx, item) in suggestions.iter().enumerate() {
                         let is_selected = selected_idx == Some(idx);
                         let (row_rect, resp) = ui.allocate_exact_size(
                             Vec2::new(ui.available_width(), 30.0),
                             egui::Sense::click(),
                         );
+                        if resp.hovered() {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                        }
                         let hover_t = ui.ctx().animate_bool_with_time(
                             Id::unique(("omni_row", idx)),
                             resp.hovered() || is_selected,
@@ -724,7 +728,10 @@ pub fn show_omnibox_dropdown(
                             .with_clip_rect(title_clip)
                             .galley(title_pos, galley, p.text_primary);
 
-                        if resp.clicked() {
+                        if !activated
+                            && (resp.clicked() || resp.is_pointer_button_down_on())
+                        {
+                            activated = true;
                             match item.kind {
                                 SuggestionKind::OpenTab(tab_id) => {
                                     actions.push(UiAction::ActivateTab(tab_id));
@@ -735,6 +742,7 @@ pub fn show_omnibox_dropdown(
                                 }
                             }
                             omnibox.reset();
+                            ui.ctx().memory_mut(|m| m.surrender_focus(egui::Id::unique("compact_url_pill")));
                         }
                     }
                 });

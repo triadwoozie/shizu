@@ -1779,7 +1779,7 @@ fn show_tab_row(
         icons::paint_sized(ui.painter(), icon_center, fallback_icon, 14.0, fallback_color);
     }
 
-    let close_target = hovered || (is_active && close_resp.hovered());
+    let close_target = hovered || is_active;
     let close_fade = ui.ctx().animate_bool_with_time(
         Id::unique(("tab_close_fade", tab.id.0)),
         close_target,

@@ -182,12 +182,20 @@ pub fn show_viewport(
                     let uv_bottom = ((clipped_rect.bottom() - draw_rect.top()) / natural_h.max(1.0)).clamp(0.0, 1.0);
                     let painter = ui.painter().with_clip_rect(frame_rect);
                     painter.rect_filled(frame_rect, card_radius, p.viewport_bg);
-                    painter.image(
-                        tex_id,
-                        clipped_rect,
-                        Rect::from_min_max(pos2(uv_left, uv_top), pos2(uv_right, uv_bottom)),
-                        Color32::WHITE,
-                    );
+                    let uv_rect =
+                        Rect::from_min_max(pos2(uv_left, uv_top), pos2(uv_right, uv_bottom));
+                    if is_fullscreen || card_radius == CornerRadius::ZERO {
+                        painter.image(tex_id, clipped_rect, uv_rect, Color32::WHITE);
+                    } else {
+                        paint_rounded_image(
+                            &painter,
+                            tex_id,
+                            clipped_rect,
+                            frame_rect,
+                            uv_rect,
+                            card_radius.nw as f32,
+                        );
+                    }
                     if fade_alpha > 0.005 {
                         let a = (fade_alpha * 110.0).clamp(0.0, 110.0).round() as u8;
                         painter.rect_filled(
@@ -1178,6 +1186,82 @@ pub(crate) fn shizu_logo_texture(ctx: &egui::Context) -> Option<egui::TextureHan
     let tex = ctx.load_texture("shizu_logo", color_img, egui::TextureOptions::LINEAR);
     ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
     Some(tex)
+}
+
+fn paint_rounded_image(
+    painter: &egui::Painter,
+    tex_id: TextureId,
+    rect: Rect,
+    frame_rect: Rect,
+    uv_rect: Rect,
+    radius: f32,
+) {
+    let r = radius
+        .min(frame_rect.width() * 0.5)
+        .min(frame_rect.height() * 0.5);
+    if r <= 0.5 || rect.width() < 2.0 || rect.height() < 2.0 {
+        painter.image(tex_id, rect, uv_rect, Color32::WHITE);
+        return;
+    }
+    let uv_at = |pt: egui::Pos2| {
+        let tx = ((pt.x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0);
+        let ty = ((pt.y - rect.top()) / rect.height().max(1.0)).clamp(0.0, 1.0);
+        pos2(
+            uv_rect.left() + (uv_rect.right() - uv_rect.left()) * tx,
+            uv_rect.top() + (uv_rect.bottom() - uv_rect.top()) * ty,
+        )
+    };
+    let mut ring: Vec<egui::Pos2> = Vec::with_capacity(36);
+    let segs = 8usize;
+    let corners = [
+        (
+            pos2(frame_rect.right() - r, frame_rect.top() + r),
+            -std::f32::consts::FRAC_PI_2,
+            0.0,
+        ),
+        (
+            pos2(frame_rect.right() - r, frame_rect.bottom() - r),
+            0.0,
+            std::f32::consts::FRAC_PI_2,
+        ),
+        (
+            pos2(frame_rect.left() + r, frame_rect.bottom() - r),
+            std::f32::consts::FRAC_PI_2,
+            std::f32::consts::PI,
+        ),
+        (
+            pos2(frame_rect.left() + r, frame_rect.top() + r),
+            std::f32::consts::PI,
+            std::f32::consts::PI * 1.5,
+        ),
+    ];
+    for (c, a0, a1) in corners {
+        for i in 0..=segs {
+            let t = i as f32 / segs as f32;
+            let a = a0 + (a1 - a0) * t;
+            let pt = pos2(c.x + a.cos() * r, c.y + a.sin() * r);
+            ring.push(pos2(
+                pt.x.clamp(rect.left(), rect.right()),
+                pt.y.clamp(rect.top(), rect.bottom()),
+            ));
+        }
+    }
+    let mut mesh = egui::Mesh::with_texture(tex_id);
+    let center = rect.center();
+    mesh.colored_vertex(center, Color32::WHITE);
+    mesh.vertices[0].uv = uv_at(center);
+    let n = ring.len() as u32;
+    for &pt in &ring {
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos: pt,
+            uv: uv_at(pt),
+            color: Color32::WHITE,
+        });
+    }
+    for i in 0..n {
+        mesh.add_triangle(0, 1 + i, 1 + (i + 1) % n);
+    }
+    painter.add(mesh);
 }
 
 fn ctx_item(ui: &mut Ui, p: &Palette, label: &str) -> egui::Response {
