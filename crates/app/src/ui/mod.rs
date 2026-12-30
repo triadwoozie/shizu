@@ -25,6 +25,42 @@ use crate::config::{
     TabLayout, ThemeMode,
 };
 
+/// Fast ease-out cubic curve (`0.0..=1.0` -> `0.0..=1.0`).
+#[inline]
+#[must_use]
+pub fn ease_out_cubic(t: f32) -> f32 {
+    let u = 1.0 - t.clamp(0.0, 1.0);
+    1.0 - u * u * u
+}
+
+/// Advances a finite animation progress toward `target` with `dt_secs` clamped to `<= 0.05s`.
+/// Returns `(next_progress, still_active)`. Once settled, `still_active` is `false` so callers
+/// stop calling `request_repaint()` immediately (zero idle CPU).
+#[inline]
+#[must_use]
+pub fn step_anim_progress(
+    current: f32,
+    target: f32,
+    dt_secs: f32,
+    duration_secs: f32,
+) -> (f32, bool) {
+    let cur = current.clamp(0.0, 1.0);
+    let tgt = target.clamp(0.0, 1.0);
+    let dt = dt_secs.clamp(0.0, 0.05);
+    let dur = duration_secs.max(0.001);
+    let step = dt / dur;
+    if (tgt - cur).abs() <= step || step <= 0.0 {
+        let settled = if (tgt - cur).abs() <= step { tgt } else { cur };
+        (settled, (settled - tgt).abs() > 1e-4)
+    } else if tgt > cur {
+        let next = (cur + step).min(tgt);
+        (next, (next - tgt).abs() > 1e-4)
+    } else {
+        let next = (cur - step).max(tgt);
+        (next, (next - tgt).abs() > 1e-4)
+    }
+}
+
 /// Finite ~140ms tab-close vertical shrink + fade entry.
 #[derive(Clone, Debug)]
 pub struct ClosingTabAnim {
@@ -87,6 +123,8 @@ pub struct SidebarAnimState {
     pub bookmark_edit: Option<BookmarkEditState>,
     pub site_info_open: bool,
     pub site_info_anchor: Option<egui::Rect>,
+    pub shields_popover_open: bool,
+    pub shields_popover_anchor: Option<egui::Rect>,
     pub essential_edit: Option<EssentialEditState>,
     pub tab_groups: Vec<TabGroup>,
     pub next_group_id: u64,
@@ -99,6 +137,12 @@ pub struct SidebarAnimState {
     pub extension_confirm_remove: Option<String>,
     pub downloads_popover_open: bool,
     pub downloads_popover_anchor: Option<egui::Rect>,
+    pub downloads_unseen_done: bool,
+    pub open_bookmark_folder: Option<String>,
+    pub bookmark_folder_anchor: Option<egui::Rect>,
+    pub bookmark_folder_menu: Option<(Option<String>, Pos2)>,
+    pub bookmark_folder_dialog: Option<(Option<String>, String, bool)>,
+    pub empty_bookmark_folders: Vec<String>,
     pub last_zoom_change: Option<Instant>,
 }
 
@@ -284,6 +328,12 @@ pub enum UiAction {
     DragWindow,
     Quit,
     ToggleSiteBlocking,
+    UpdateSiteShields {
+        host: String,
+        shields: crate::config::SiteShields,
+        reload: bool,
+    },
+    ToggleShieldsAdvanced,
     ToggleAdblockDefault,
     ToggleCosmeticFiltering,
     UpdateFilterListsNow,
@@ -373,6 +423,18 @@ pub enum UiAction {
     DiscardTab(TabId),
     ToggleTabProtect(TabId),
     AddBookmark { title: String, url: String },
+    AddBookmarkToFolder {
+        title: String,
+        url: String,
+        folder: Option<String>,
+    },
+    CreateBookmarkFolder { path: String },
+    RenameBookmarkFolder {
+        old_path: String,
+        new_name: String,
+    },
+    DeleteBookmarkFolder(String),
+    OpenBookmarkBackground(String),
     UpdateBookmark {
         original_url: String,
         title: String,

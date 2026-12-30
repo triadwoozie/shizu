@@ -1,6 +1,6 @@
 //! Session snapshot/restore and omnibox URL normalization helpers extracted from `main.rs`.
 
-use core::{BrowserState, TabLifecycle};
+use core::{BrowserState, TabLifecycle, WorkspaceId};
 
 use crate::config::SearchEngine;
 use crate::storage::{SessionEssential, SessionSnapshot, SessionTab, SessionWorkspace};
@@ -113,6 +113,14 @@ pub(crate) fn active_tab_url(state: &BrowserState) -> String {
 }
 
 pub(crate) fn snapshot_from_state(state: &BrowserState, restore_on_startup: bool) -> SessionSnapshot {
+    snapshot_from_state_with_clean_exit(state, restore_on_startup, false)
+}
+
+pub(crate) fn snapshot_from_state_with_clean_exit(
+    state: &BrowserState,
+    restore_on_startup: bool,
+    clean_exit: bool,
+) -> SessionSnapshot {
     let active_ws_id = state.active_workspace_id();
     let mut active_workspace_index = 0;
     let mut workspaces = Vec::new();
@@ -158,7 +166,107 @@ pub(crate) fn snapshot_from_state(state: &BrowserState, restore_on_startup: bool
         active_workspace_index,
         essentials,
         restore_on_startup,
+        clean_exit,
     }
+}
+
+/// Returns `true` when `snap` contains at least one non-blank tab or multiple tabs worth restoring.
+pub(crate) fn snapshot_has_restorable_tabs(snap: &SessionSnapshot) -> bool {
+    let total_tabs: usize = snap.workspaces.iter().map(|w| w.tabs.len()).sum();
+    if total_tabs > 1 {
+        return true;
+    }
+    snap.workspaces
+        .iter()
+        .flat_map(|w| w.tabs.iter())
+        .any(|t| !t.url.trim().is_empty())
+}
+
+/// Returns `true` when the previous run exited uncleanly (crash/kill) with restorable tabs.
+pub(crate) fn should_auto_restore_on_crash(snap: &SessionSnapshot) -> bool {
+    !snap.clean_exit && snapshot_has_restorable_tabs(snap)
+}
+
+/// Restores `snap`'s tabs into `state` (replacing a lone unmodified blank tab if present,
+/// or appending into the active workspace otherwise), activating the previously active tab.
+pub(crate) fn restore_last_closed_session_into(
+    state: &mut BrowserState,
+    snap: SessionSnapshot,
+) -> bool {
+    let flat_tabs: Vec<(SessionTab, bool)> = {
+        let active_ws = snap
+            .workspaces
+            .get(snap.active_workspace_index)
+            .or_else(|| snap.workspaces.first());
+        let mut out = Vec::new();
+        for (ws_idx, ws_snap) in snap.workspaces.iter().enumerate() {
+            let is_active_ws = active_ws.is_some_and(|_| ws_idx == snap.active_workspace_index)
+                || (snap.active_workspace_index >= snap.workspaces.len() && ws_idx == 0);
+            for (t_idx, t_snap) in ws_snap.tabs.iter().enumerate() {
+                let is_active = is_active_ws && ws_snap.active_tab_index == Some(t_idx);
+                out.push((t_snap.clone(), is_active));
+            }
+        }
+        out
+    };
+    if flat_tabs.is_empty() {
+        return false;
+    }
+
+    let only_blank_tab_id = {
+        let mut iter = state.tabs();
+        match (iter.next(), iter.next()) {
+            (Some(only), None) if only.url.trim().is_empty() => Some(only.id),
+            _ => None,
+        }
+    };
+
+    let target_ws = state.active_workspace_id();
+    let mut activated_any = false;
+    let mut last_opened = None;
+    for (t_snap, is_active) in flat_tabs {
+        if let Some(tid) = state.open_tab(target_ws, &t_snap.title, &t_snap.url, is_active) {
+            if let Some(tab) = state.tab_mut(tid) {
+                tab.protection.has_dirty_forms = t_snap.protected;
+            }
+            if is_active {
+                activated_any = true;
+            }
+            last_opened = Some(tid);
+        }
+    }
+    if !activated_any {
+        if let Some(tid) = last_opened {
+            state.activate_tab(tid);
+        }
+    }
+    if let Some(blank_id) = only_blank_tab_id {
+        state.close_tab(blank_id);
+    }
+    true
+}
+
+/// Reopens the most recently closed same-run tab (LIFO), falling back to consuming
+/// and restoring `last_closed_session` once if the same-run stack is empty.
+pub(crate) fn reopen_closed_tab_or_session(
+    state: &mut BrowserState,
+    recently_closed: &mut Vec<(WorkspaceId, String, String)>,
+    last_closed_session: &mut Option<SessionSnapshot>,
+) -> bool {
+    if let Some((ws_id, title, url)) = recently_closed.pop() {
+        let target_ws = if state.workspace(ws_id).is_some() {
+            ws_id
+        } else {
+            state.active_workspace_id()
+        };
+        state.switch_workspace(target_ws);
+        state.open_tab(target_ws, title, url, true);
+        return true;
+    }
+    if let Some(snap) = last_closed_session.take() {
+        return restore_last_closed_session_into(state, snap);
+    }
+    false
 }
 
 pub(crate) fn restore_state_from_snapshot(snap: SessionSnapshot) -> BrowserState {

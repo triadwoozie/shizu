@@ -730,6 +730,9 @@ fn show_context_menu(
         });
 
     let guard_id = Id::unique("guard_webview_ctx_menu");
+    ctx.data_mut(|d| {
+        d.insert_temp(Id::unique("webview_ctx_menu_rect"), area_resp.response.rect);
+    });
     if crate::ui::should_dismiss_outside_click(ctx, guard_id, true, area_resp.response.rect, None) {
         *slot = None;
     }

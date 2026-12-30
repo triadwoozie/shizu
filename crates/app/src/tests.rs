@@ -77,6 +77,7 @@ fn omnibox_url_normalization_local_ranking_and_ddg_parsing() {
         url: "https://doc.rust-lang.org".to_owned(),
         pinned_to_bar: true,
         icon_only: false,
+        folder: None,
     }];
     let history = vec![HistoryEntry {
         title: "Crates.io".to_owned(),
@@ -836,4 +837,291 @@ fn chromium_extension_id_derivation_matches_chrome() {
         compute_chromium_extension_id("/tmp/any-folder-name", &with_key),
         "lkhibglpipabmpokebebeanofnkocccd"
     );
+}
+
+#[test]
+fn inline_autofill_is_monotonic_for_youtube_prefix() {
+    use crate::autocomplete::{inline_autofill_for, OmniboxSuggestion, SuggestionKind};
+
+    let suggestions = vec![OmniboxSuggestion {
+        kind: SuggestionKind::History,
+        title: "YouTube".to_owned(),
+        url: "https://www.youtube.com/".to_owned(),
+        display_url: "youtube.com".to_owned(),
+    }];
+
+    for typed in ["yo", "you", "yout", "youtu", "youtub", "youtube"] {
+        assert_eq!(
+            inline_autofill_for(typed, &suggestions).as_deref(),
+            Some("youtube.com/"),
+            "failed for typed prefix `{typed}`"
+        );
+    }
+}
+
+#[cfg(feature = "cef")]
+#[test]
+fn shifted_top_row_digits_map_to_vk_digits_not_nav_keys() {
+    use crate::cef_host::winit_key_to_vk;
+    use egui_winit::winit::keyboard::Key;
+
+    let cases = [
+        ("!", 0x31),
+        ("@", 0x32),
+        ("#", 0x33),
+        ("$", 0x34),
+        ("%", 0x35),
+        ("^", 0x36),
+        ("&", 0x37),
+        ("*", 0x38),
+        ("(", 0x39),
+        (")", 0x30),
+    ];
+    for (ch, expected_vk) in cases {
+        let vk = winit_key_to_vk(&Key::Character(ch.into()));
+        assert_eq!(vk, expected_vk, "shifted digit `{ch}` mapped to wrong VK {vk:#x}");
+    }
+}
+
+#[test]
+fn autocomplete_rejects_mid_word_noise_and_caps_history_at_two() {
+    use crate::autocomplete::{
+        build_local_suggestions_filtered, is_noisy_history_entry, normalize_history_key,
+        suggest_endpoint_url, OmniboxState, SuggestionKind,
+    };
+    use crate::config::SearchEngine;
+    use crate::storage::HistoryEntry;
+    use core::BrowserState;
+
+    // 1. Mid-word substring matches are rejected; host-prefix and word-boundary matches pass.
+    let state = BrowserState::new("Personal");
+    let history = vec![
+        // Mid-word match ("rust" inside "frustrated" / "trusted") -> must NOT match
+        HistoryEntry {
+            title: "Frustrated Developers Forum".to_owned(),
+            url: "https://example.com/trusted-guides".to_owned(),
+            timestamp_unix: 1,
+        },
+        // Auth / redirect / challenge noise -> must NOT match
+        HistoryEntry {
+            title: "Sign in to continue".to_owned(),
+            url: "https://accounts.google.com/v3/signin?continue=https%3A%2F%2Fexample.com%2Fvery%2Flong%2Fredirect%2Ftarget%2Fpath".to_owned(),
+            timestamp_unix: 2,
+        },
+        HistoryEntry {
+            title: "Client Challenge".to_owned(),
+            url: "https://rust-lang.org/challenge".to_owned(),
+            timestamp_unix: 3,
+        },
+        // Valid matches including duplicates with different query strings
+        HistoryEntry {
+            title: "Rust Language".to_owned(),
+            url: "https://www.rust-lang.org/?utm=a".to_owned(),
+            timestamp_unix: 4,
+        },
+        HistoryEntry {
+            title: "Rust Language Home".to_owned(),
+            url: "https://rust-lang.org/#top".to_owned(),
+            timestamp_unix: 5,
+        },
+        HistoryEntry {
+            title: "Rust Book".to_owned(),
+            url: "https://doc.rust-lang.org/book/".to_owned(),
+            timestamp_unix: 6,
+        },
+        HistoryEntry {
+            title: "Rust Playground".to_owned(),
+            url: "https://play.rust-lang.org/".to_owned(),
+            timestamp_unix: 7,
+        },
+    ];
+
+    assert!(is_noisy_history_entry(
+        "https://site.example/oauth/callback?state=abc",
+        "Redirecting to app..."
+    ));
+    assert_eq!(
+        normalize_history_key("https://www.rust-lang.org/?utm=a#top"),
+        "rust-lang.org"
+    );
+
+    let local = build_local_suggestions_filtered("rust", &state, &[], &history, true, true, false);
+    assert!(
+        !local.iter().any(|s| s.title.contains("Frustrated")),
+        "mid-word substring should be rejected"
+    );
+    assert!(
+        !local.iter().any(|s| s.title.contains("Challenge") || s.title.contains("Sign in")),
+        "auth/challenge noise should be filtered out"
+    );
+    let hist_count = local
+        .iter()
+        .filter(|s| matches!(s.kind, SuggestionKind::History | SuggestionKind::Bookmark))
+        .count();
+    assert_eq!(hist_count, 2, "history/bookmark rows must be capped at 2");
+
+    // 2. Live suggestions still get room (up to 6 rows) right beneath primary action + <=2 history.
+    let mut omni = OmniboxState::default();
+    omni.remote_suggestions = (1..=6).map(|i| format!("rust prediction {i}")).collect();
+    let combined = omni.combined_suggestions(
+        "rust",
+        &state,
+        &[],
+        &history,
+        SearchEngine::BraveSearch,
+        "",
+        true,
+        true,
+        false,
+        true,
+    );
+    let live_count = combined
+        .iter()
+        .filter(|s| s.kind == SuggestionKind::Search)
+        .count();
+    assert_eq!(live_count, 6, "all 6 live predictions should fit");
+
+    // 3. Keyless public endpoints are used (no Brave API-key endpoint).
+    assert!(suggest_endpoint_url(SearchEngine::BraveSearch, "rust")
+        .starts_with("https://duckduckgo.com/ac/?q=rust"));
+    assert!(suggest_endpoint_url(SearchEngine::Google, "rust")
+        .starts_with("https://suggestqueries.google.com/complete/search?client=firefox&q=rust"));
+}
+
+#[test]
+fn session_crash_detection_and_ctrl_shift_t_restore_semantics() {
+    use crate::session::{
+        clean_initial_state, reopen_closed_tab_or_session, should_auto_restore_on_crash,
+        snapshot_from_state_with_clean_exit,
+    };
+    use crate::storage::{SessionSnapshot, SessionTab, SessionWorkspace};
+    use core::BrowserState;
+
+    let make_snap = |clean_exit: bool| SessionSnapshot {
+        workspaces: vec![SessionWorkspace {
+            name: "Work".to_owned(),
+            tabs: vec![
+                SessionTab {
+                    title: "Example".to_owned(),
+                    url: "https://example.com".to_owned(),
+                    protected: false,
+                },
+                SessionTab {
+                    title: "Docs".to_owned(),
+                    url: "https://docs.example.com".to_owned(),
+                    protected: true,
+                },
+            ],
+            active_tab_index: Some(1),
+            exempt_from_discard: false,
+        }],
+        active_workspace_index: 0,
+        essentials: Vec::new(),
+        restore_on_startup: false,
+        clean_exit,
+    };
+
+    // 1. Crash detection distinguishes clean_exit = false vs true.
+    assert!(should_auto_restore_on_crash(&make_snap(false)));
+    assert!(!should_auto_restore_on_crash(&make_snap(true)));
+
+    // Older JSON without clean_exit field defaults to clean_exit = true.
+    let legacy_json = r#"{"workspaces":[],"active_workspace_index":0,"essentials":[],"restore_on_startup":false}"#;
+    let legacy: SessionSnapshot = serde_json::from_str(legacy_json).expect("legacy session parses");
+    assert!(legacy.clean_exit);
+
+    // 2. Same-run closed tabs take priority over last_closed_session.
+    let mut state = clean_initial_state();
+    let ws = state.active_workspace_id();
+    let mut recently_closed = vec![(ws, "SameRun".to_owned(), "https://samerun.example".to_owned())];
+    let mut last_closed = Some(make_snap(true));
+
+    assert!(reopen_closed_tab_or_session(&mut state, &mut recently_closed, &mut last_closed));
+    assert_eq!(
+        state.active_tab_id().and_then(|id| state.tab(id)).map(|t| t.url.as_str()),
+        Some("https://samerun.example")
+    );
+    assert!(last_closed.is_some(), "last_closed_session must stay intact until stack is empty");
+
+    // 3. Once same-run stack is empty, Ctrl+Shift+T restores last_closed_session once and consumes it.
+    let mut fresh = clean_initial_state();
+    let mut empty_stack = Vec::new();
+    let mut prev = Some(make_snap(true));
+
+    assert!(reopen_closed_tab_or_session(&mut fresh, &mut empty_stack, &mut prev));
+    assert!(prev.is_none(), "last_closed_session must be consumed after restore");
+    let urls: Vec<&str> = fresh
+        .active_workspace()
+        .tab_ids
+        .iter()
+        .filter_map(|&id| fresh.tab(id).map(|t| t.url.as_str()))
+        .collect();
+    assert_eq!(urls, vec!["https://example.com", "https://docs.example.com"]);
+    assert_eq!(
+        fresh.active_tab_id().and_then(|id| fresh.tab(id)).map(|t| t.url.as_str()),
+        Some("https://docs.example.com")
+    );
+
+    // Pressing Ctrl+Shift+T again does nothing (no duplicate tabs).
+    assert!(!reopen_closed_tab_or_session(&mut fresh, &mut empty_stack, &mut prev));
+    assert_eq!(fresh.tabs().count(), 2);
+
+    // 4. Snapshot helper sets clean_exit flag accurately.
+    let running_snap = snapshot_from_state_with_clean_exit(&fresh, false, false);
+    assert!(!running_snap.clean_exit);
+    let exit_snap = snapshot_from_state_with_clean_exit(&BrowserState::new("W"), false, true);
+    assert!(exit_snap.clean_exit);
+}
+
+#[test]
+fn bookmark_folder_json_backcompat_and_normalization() {
+    use crate::storage::{folder_display_name, normalize_folder_path, Bookmark};
+
+    // Existing flat bookmarks.json without "folder" field must deserialize cleanly.
+    let legacy = r#"[{"title":"Docs","url":"https://docs.rs","pinned_to_bar":true,"icon_only":false}]"#;
+    let parsed: Vec<Bookmark> = serde_json::from_str(legacy).expect("legacy bookmarks parse");
+    assert_eq!(parsed.len(), 1);
+    assert_eq!(parsed[0].folder, None);
+
+    // Nested folder round-trip.
+    let nested = Bookmark {
+        title: "Rust".to_owned(),
+        url: "https://rust-lang.org".to_owned(),
+        pinned_to_bar: true,
+        icon_only: false,
+        folder: normalize_folder_path(" Work / Languages / "),
+    };
+    assert_eq!(nested.folder.as_deref(), Some("Work/Languages"));
+    assert_eq!(folder_display_name("Work/Languages"), "Languages");
+    let json = serde_json::to_string(&nested).expect("serialize nested bookmark");
+    let back: Bookmark = serde_json::from_str(&json).expect("deserialize nested bookmark");
+    assert_eq!(back, nested);
+    assert_eq!(normalize_folder_path("  /  "), None);
+}
+
+#[test]
+fn animation_progress_clamps_and_settles_to_idle() {
+    use crate::ui::{ease_out_cubic, step_anim_progress};
+
+    // ease_out_cubic endpoints and clamping.
+    assert_eq!(ease_out_cubic(-1.0), 0.0);
+    assert_eq!(ease_out_cubic(0.0), 0.0);
+    assert_eq!(ease_out_cubic(1.0), 1.0);
+    assert_eq!(ease_out_cubic(2.0), 1.0);
+    assert!(ease_out_cubic(0.5) > 0.5);
+
+    // Large dt is clamped to 0.05s so animations never jump straight through on frame hitches.
+    let (next, active) = step_anim_progress(0.0, 1.0, 10.0, 0.20);
+    assert!((next - 0.25).abs() < 1e-4);
+    assert!(active);
+
+    // Reaching target settles cleanly with active = false (zero idle repaints).
+    let (done, still_active) = step_anim_progress(0.95, 1.0, 0.05, 0.12);
+    assert_eq!(done, 1.0);
+    assert!(!still_active);
+
+    // Already settled returns false immediately.
+    let (idle, idle_active) = step_anim_progress(0.0, 0.0, 0.016, 0.12);
+    assert_eq!(idle, 0.0);
+    assert!(!idle_active);
 }

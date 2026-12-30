@@ -137,7 +137,7 @@ struct CefShared {
     tabs: HashMap<TabId, TabBrowser>,
     pending_downloads: Vec<DownloadEntry>,
     download_callbacks: HashMap<u32, DownloadItemCallback>,
-    pending_popups: Vec<String>,
+    pending_popups: Vec<(String, bool)>,
     pending_permissions: Vec<PendingPermissionRequest>,
     dismissed_permissions: Vec<u64>,
     permission_callbacks: HashMap<u64, PendingPermCallback>,
@@ -162,6 +162,7 @@ struct CefShared {
     cached_download_dir: String,
     cached_ask_where_to_save: bool,
     cached_site_permissions: HashMap<String, HashMap<String, crate::config::PermissionDecision>>,
+    cached_site_shields: HashMap<String, crate::config::SiteShields>,
 }
 
 impl CefShared {
@@ -1182,7 +1183,7 @@ wrap_life_span_handler! {
                             .lock()
                             .unwrap()
                             .pending_popups
-                            .push("browser://extensions".to_owned());
+                            .push(("browser://extensions".to_owned(), true));
                     }
                     let _ = self.shared.proxy.send_event(AppEvent::CefDirty);
                     return 1;
@@ -1193,7 +1194,7 @@ wrap_life_span_handler! {
                         .lock()
                         .unwrap()
                         .pending_popups
-                        .push("browser://extensions".to_owned());
+                        .push(("browser://extensions".to_owned(), true));
                     let _ = self.shared.proxy.send_event(AppEvent::CefDirty);
                     return 1;
                 }
@@ -1245,7 +1246,14 @@ wrap_life_span_handler! {
                     return 0;
                 }
                 if !trimmed.is_empty() && trimmed != "about:blank" {
-                    self.shared.inner.lock().unwrap().pending_popups.push(url);
+                    let activate =
+                        _target_disposition != WindowOpenDisposition::NEW_BACKGROUND_TAB;
+                    self.shared
+                        .inner
+                        .lock()
+                        .unwrap()
+                        .pending_popups
+                        .push((url, activate));
                     let _ = self.shared.proxy.send_event(AppEvent::CefDirty);
                 }
             }
@@ -1333,10 +1341,39 @@ wrap_resource_request_handler! {
             let method = CefString::from(&req.method()).to_string();
             let rtype = resource_type_str(rt);
 
-            if self
-                .adblock
-                .should_block_bool(&url, &source_url, rtype, &method)
-            {
+            let source_host = extract_host_lower(&source_url);
+            let req_host = extract_host_lower(&url);
+            let is_third_party = source_host
+                .as_deref()
+                .zip(req_host.as_deref())
+                .is_some_and(|(s, r)| s != r && !r.ends_with(&format!(".{s}")));
+
+            let shields = source_host
+                .as_deref()
+                .and_then(|h| {
+                    self.shared
+                        .inner
+                        .lock()
+                        .unwrap()
+                        .cached_site_shields
+                        .get(h)
+                        .cloned()
+                })
+                .unwrap_or_default();
+
+            if !shields.enabled {
+                return ReturnValue::CONTINUE;
+            }
+
+            if shields.block_third_party_cookies && is_third_party {
+                req.set_header_by_name(
+                    Some(&CefString::from("Cookie")),
+                    Some(&CefString::from("")),
+                    1,
+                );
+            }
+
+            let record_block = || {
                 {
                     let mut guard = self.shared.inner.lock().unwrap();
                     if let Some(tb) = guard.tabs.get_mut(&self.tab_id) {
@@ -1346,6 +1383,33 @@ wrap_resource_request_handler! {
                 }
                 self.shared.notify_if_active(self.tab_id);
                 ReturnValue::CANCEL
+            };
+
+            if shields.block_scripts && rt == ResourceType::SCRIPT {
+                return record_block();
+            }
+
+            if shields.block_fingerprinting && is_third_party && is_fingerprinting_request(&lower_url)
+            {
+                return record_block();
+            }
+
+            if shields.trackers_mode == crate::config::TrackerBlockMode::Allow {
+                return ReturnValue::CONTINUE;
+            }
+
+            if shields.trackers_mode == crate::config::TrackerBlockMode::Aggressive
+                && is_third_party
+                && rt == ResourceType::PING
+            {
+                return record_block();
+            }
+
+            if self
+                .adblock
+                .should_block_bool(&url, &source_url, rtype, &method)
+            {
+                record_block()
             } else {
                 ReturnValue::CONTINUE
             }
@@ -1440,6 +1504,40 @@ wrap_request_handler! {
                 }
             }
             0
+        }
+
+        fn on_open_urlfrom_tab(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            target_url: Option<&CefString>,
+            target_disposition: WindowOpenDisposition,
+            _user_gesture: i32,
+        ) -> i32 {
+            let Some(url) = target_url.map(|s| s.to_string()) else {
+                return 0;
+            };
+            let trimmed = url.trim();
+            if trimmed.is_empty() || trimmed == "about:blank" {
+                return 0;
+            }
+            match target_disposition {
+                WindowOpenDisposition::NEW_BACKGROUND_TAB
+                | WindowOpenDisposition::NEW_FOREGROUND_TAB
+                | WindowOpenDisposition::NEW_WINDOW => {
+                    let activate =
+                        target_disposition != WindowOpenDisposition::NEW_BACKGROUND_TAB;
+                    self.shared
+                        .inner
+                        .lock()
+                        .unwrap()
+                        .pending_popups
+                        .push((url, activate));
+                    let _ = self.shared.proxy.send_event(AppEvent::CefDirty);
+                    1
+                }
+                _ => 0,
+            }
         }
 
         fn resource_request_handler(
@@ -1831,6 +1929,13 @@ wrap_permission_handler! {
                     crate::config::PermissionDecision::Block => PermissionRequestResult::DENY,
                 };
                 cb.cont(res);
+                return 1;
+            }
+
+            // Auto-grant clipboard access on active tab when the user hasn't explicitly blocked it
+            // so web-page Copy buttons (e.g. Gemini's Copy button) work seamlessly in Alloy OSR.
+            if (requested_permissions & sys::cef_permission_request_types_t::CEF_PERMISSION_TYPE_CLIPBOARD as u32) != 0 {
+                cb.cont(PermissionRequestResult::ACCEPT);
                 return 1;
             }
 
@@ -2645,9 +2750,28 @@ impl CefHost {
         guard.cached_download_dir = config.custom_download_dir.clone();
         guard.cached_ask_where_to_save = config.ask_where_to_save;
         guard.cached_site_permissions = config.site_permissions.clone();
+        guard.cached_site_shields = config.site_shields.clone();
+    }
+
+    /// Deletes stored cookies for `host` (both `https://` and `http://` schemes).
+    pub fn clear_site_cookies(&self, host: &str) {
+        let clean = host.trim();
+        if clean.is_empty() {
+            return;
+        }
+        if let Some(mgr) = cookie_manager_get_global_manager(None) {
+            for scheme in ["https", "http"] {
+                let u = CefString::from(format!("{scheme}://{clean}/").as_str());
+                mgr.delete_cookies(Some(&u), None, None);
+            }
+        }
     }
 
     /// Switches the active foreground tab, hiding the previous tab and returning any cached frame.
+    pub fn is_active_tab(&self, tab_id: TabId) -> bool {
+        self.shared.inner.lock().unwrap().active_tab == Some(tab_id)
+    }
+
     pub fn set_active_tab(&self, next_tab: Option<TabId>) -> Option<(OsrFrame, CursorIcon)> {
         let (prev_browser, next_browser, cached) = {
             let mut guard = self.shared.inner.lock().unwrap();
@@ -3218,7 +3342,7 @@ impl CefHost {
         }
     }
 
-    pub fn take_popups(&self) -> Vec<String> {
+    pub fn take_popups(&self) -> Vec<(String, bool)> {
         let mut guard = self.shared.inner.lock().unwrap();
         std::mem::take(&mut guard.pending_popups)
     }
@@ -3526,6 +3650,19 @@ pub fn winit_key_to_vk(key: &Key) -> i32 {
                 upper as i32
             } else {
                 match ch {
+                    // Shifted US top-row digits must map to VK_0..VK_9, NOT their ASCII codes
+                    // (e.g. '!'=0x21 is VK_PRIOR/PageUp, '#'=0x23 is VK_END, '$'=0x24 is VK_HOME,
+                    // '%'=0x25 is VK_LEFT, '&'=0x26 is VK_UP, '('=0x28 is VK_DOWN).
+                    ')' => 0x30,
+                    '!' => 0x31,
+                    '@' => 0x32,
+                    '#' => 0x33,
+                    '$' => 0x34,
+                    '%' => 0x35,
+                    '^' => 0x36,
+                    '&' => 0x37,
+                    '*' => 0x38,
+                    '(' => 0x39,
                     ';' | ':' => 0xBA,
                     '=' | '+' => 0xBB,
                     ',' | '<' => 0xBC,
@@ -3719,21 +3856,42 @@ fn describe_media_permissions(mask: u32) -> (String, String) {
 }
 
 fn describe_prompt_permissions(mask: u32) -> (String, String) {
-    if (mask & (1 << 7)) != 0 {
+    let has = |t: sys::cef_permission_request_types_t| (mask & (t as u32)) != 0;
+    if has(sys::cef_permission_request_types_t::CEF_PERMISSION_TYPE_GEOLOCATION) {
         ("geolocation".to_owned(), "know your location".to_owned())
-    } else if (mask & (1 << 11)) != 0 {
+    } else if has(sys::cef_permission_request_types_t::CEF_PERMISSION_TYPE_NOTIFICATIONS) {
         ("notifications".to_owned(), "show notifications".to_owned())
-    } else if (mask & ((1 << 2) | (1 << 3))) != 0 {
-        ("clipboard".to_owned(), "read your clipboard".to_owned())
-    } else if (mask & (1 << 9)) != 0 || (mask & (1 << 10)) != 0 {
+    } else if has(sys::cef_permission_request_types_t::CEF_PERMISSION_TYPE_CLIPBOARD) {
+        ("clipboard".to_owned(), "use your clipboard".to_owned())
+    } else if has(sys::cef_permission_request_types_t::CEF_PERMISSION_TYPE_MIDI_SYSEX) {
         ("midi".to_owned(), "use MIDI devices".to_owned())
-    } else if (mask & (1 << 1)) != 0 {
+    } else if has(sys::cef_permission_request_types_t::CEF_PERMISSION_TYPE_CAMERA_STREAM) {
         ("camera".to_owned(), "use your camera".to_owned())
-    } else if (mask & (1 << 0)) != 0 {
+    } else if has(sys::cef_permission_request_types_t::CEF_PERMISSION_TYPE_MIC_STREAM) {
         ("microphone".to_owned(), "use your microphone".to_owned())
+    } else if has(sys::cef_permission_request_types_t::CEF_PERMISSION_TYPE_POINTER_LOCK) {
+        ("pointer_lock".to_owned(), "lock your mouse pointer".to_owned())
     } else {
         (format!("perm_{mask}"), "access site permissions".to_owned())
     }
+}
+
+fn extract_host_lower(url: &str) -> Option<String> {
+    adblock_engine::extract_host(url).map(|h| h.to_ascii_lowercase())
+}
+
+fn is_fingerprinting_request(lower_url: &str) -> bool {
+    const PATTERNS: &[&str] = &[
+        "fingerprint",
+        "fpjs",
+        "canvas-fp",
+        "evercookie",
+        "device-id",
+        "telemetry",
+        "pixel.",
+        "/beacon",
+    ];
+    PATTERNS.iter().any(|p| lower_url.contains(p))
 }
 
 fn resource_type_str(rt: ResourceType) -> &'static str {

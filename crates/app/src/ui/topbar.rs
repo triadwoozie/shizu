@@ -331,11 +331,43 @@ pub fn show_topbar(
                             "Downloads (Ctrl+J for full view)"
                         },
                         IconKind::Download,
-                        active_dl || anim.downloads_popover_open,
+                        active_dl || anim.downloads_popover_open || anim.downloads_unseen_done,
                     );
+                    if active_dl {
+                        let (mut rec, mut tot) = (0i64, 0i64);
+                        for d in downloads {
+                            if d.state == crate::storage::DownloadState::InProgress {
+                                rec = rec.saturating_add(d.received_bytes.max(0));
+                                tot = tot.saturating_add(d.total_bytes.max(0));
+                            }
+                        }
+                        let frac = if tot > 0 {
+                            (rec as f32 / tot as f32).clamp(0.08, 1.0)
+                        } else {
+                            0.45
+                        };
+                        let bar_w = (dl_btn.rect.width() - 8.0).max(8.0);
+                        let bar_bg = egui::Rect::from_min_size(
+                            egui::pos2(dl_btn.rect.left() + 4.0, dl_btn.rect.bottom() - 3.5),
+                            egui::Vec2::new(bar_w, 2.0),
+                        );
+                        ui.painter().rect_filled(bar_bg, egui::CornerRadius::same(1), p.border_contrast);
+                        let bar_fg = egui::Rect::from_min_size(
+                            bar_bg.min,
+                            egui::Vec2::new(bar_w * frac, 2.0),
+                        );
+                        ui.painter().rect_filled(bar_fg, egui::CornerRadius::same(1), p.accent);
+                    } else if anim.downloads_unseen_done {
+                        ui.painter().circle_filled(
+                            egui::pos2(dl_btn.rect.right() - 5.0, dl_btn.rect.top() + 5.0),
+                            3.0,
+                            p.accent,
+                        );
+                    }
                     if dl_btn.clicked() {
                         anim.downloads_popover_open = !anim.downloads_popover_open;
                         if anim.downloads_popover_open {
+                            anim.downloads_unseen_done = false;
                             anim.extensions_popover_open = false;
                             anim.extensions_menu_for = None;
                             *menu_open = false;
@@ -638,8 +670,23 @@ fn show_horizontal_tab_strip(
                             .get(idx + 1)
                             .is_some_and(|&nid| active_tab == Some(nid));
 
+                        let open_anim_id = Id::unique(("htab_open_anim", tab.id.0));
+                        let now_tab_t = ui.ctx().input(|i| i.time);
+                        let (prev_open_t, prev_open_time) = ui
+                            .ctx()
+                            .data(|d| d.get_temp::<(f32, f64)>(open_anim_id).unwrap_or((0.25, now_tab_t)));
+                        let dt_tab = (now_tab_t - prev_open_time).clamp(0.0, 0.05) as f32;
+                        let (open_t, open_still_anim) =
+                            crate::ui::step_anim_progress(prev_open_t, 1.0, dt_tab, 0.14);
+                        ui.ctx()
+                            .data_mut(|d| d.insert_temp(open_anim_id, (open_t, now_tab_t)));
+                        if open_still_anim {
+                            ui.ctx().request_repaint();
+                        }
+                        let anim_tab_w = (tab_w * crate::ui::ease_out_cubic(open_t)).max(24.0);
+
                         let (slot_rect, row_resp) = ui.allocate_exact_size(
-                            Vec2::new(tab_w, tab_strip_h),
+                            Vec2::new(anim_tab_w, tab_strip_h),
                             Sense::click_and_drag(),
                         );
                         // Floating rounded tab silhouette anchored strictly to `strip_rect`
@@ -819,7 +866,7 @@ fn show_horizontal_tab_strip(
                                 started_at: Instant::now(),
                             });
                             actions.push(UiAction::CloseTab(tab.id));
-                        } else if row_resp.clicked() {
+                        } else if row_resp.clicked() && !is_active {
                             actions.push(UiAction::ActivateTab(tab.id));
                         } else if row_resp.secondary_clicked() {
                             anim.tab_context_menu = Some(TabContextMenu {

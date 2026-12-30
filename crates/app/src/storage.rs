@@ -15,6 +15,31 @@ pub struct Bookmark {
     pub pinned_to_bar: bool,
     #[serde(default)]
     pub icon_only: bool,
+    /// Optional slash-separated folder path (e.g. `"Work"` or `"Work/Docs"`).
+    /// Defaults to `None` so existing flat `bookmarks.json` files stay backward compatible.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+}
+
+/// Normalizes a bookmark folder path (`" Work / Docs/ "` -> `Some("Work/Docs")`).
+#[must_use]
+pub fn normalize_folder_path(raw: &str) -> Option<String> {
+    let parts: Vec<&str> = raw
+        .split('/')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join("/"))
+    }
+}
+
+/// Returns the leaf display name of a folder path (`"Work/Docs"` -> `"Docs"`).
+#[must_use]
+pub fn folder_display_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
 }
 
 const fn default_pinned_to_bar() -> bool {
@@ -563,6 +588,10 @@ pub struct SessionEssential {
     pub url: String,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 /// Persistent browser session snapshot (`session.json`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SessionSnapshot {
@@ -570,6 +599,8 @@ pub struct SessionSnapshot {
     pub active_workspace_index: usize,
     pub essentials: Vec<SessionEssential>,
     pub restore_on_startup: bool,
+    #[serde(default = "default_true")]
+    pub clean_exit: bool,
 }
 
 #[must_use]
@@ -585,7 +616,11 @@ pub fn save_session(snapshot: &SessionSnapshot) {
         return;
     }
     if let Ok(json) = serde_json::to_vec(snapshot) {
-        let _ = std::fs::write(dir.join("session.json"), json);
+        let tmp = dir.join("session.json.tmp");
+        let dst = dir.join("session.json");
+        if std::fs::write(&tmp, json).is_ok() {
+            let _ = std::fs::rename(&tmp, &dst);
+        }
     }
 }
 
@@ -753,6 +788,7 @@ pub fn parse_netscape_bookmarks_html(html: &str) -> Vec<Bookmark> {
             url,
             pinned_to_bar: false,
             icon_only: false,
+            folder: None,
         });
     }
     out
