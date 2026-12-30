@@ -143,6 +143,8 @@ struct CefShared {
     permission_callbacks: HashMap<u64, PendingPermCallback>,
     pending_jsdialogs: Vec<PendingJsDialog>,
     jsdialog_callbacks: HashMap<u64, JsdialogCallback>,
+    cert_error_callbacks: HashMap<u64, Callback>,
+    auth_callbacks: HashMap<u64, AuthCallback>,
     pending_external_protocols: Vec<String>,
     pending_webstore_installs: Vec<String>,
     pending_internal_navs: Vec<(TabId, String)>,
@@ -2890,8 +2892,14 @@ impl CefHost {
                 let dn = CefString::from(name);
                 drag_data.add_file(Some(&p), Some(&dn));
                 let ev = MouseEvent { x, y, modifiers: 0 };
-                let ops = DragOperationsMask::COPY;
-                host.drag_target_drag_enter(Some(&mut drag_data.clone()), Some(&ev), ops);
+                let ops = DragOperationsMask::from(
+                    sys::cef_drag_operations_mask_t::DRAG_OPERATION_COPY,
+                );
+                host.drag_target_drag_enter(
+                    Some(&mut std::clone::Clone::clone(&drag_data)),
+                    Some(&ev),
+                    ops,
+                );
                 host.drag_target_drag_over(Some(&ev), ops);
                 host.drag_target_drop(Some(&ev));
             }
@@ -3024,6 +3032,14 @@ impl CefHost {
             let code = CefString::from("window.print();");
             let url = CefString::from("browser://print");
             frame.execute_java_script(Some(&code), Some(&url), 1);
+        }
+    }
+
+    pub fn print_to_pdf(&self, tab_id: TabId, path: &str) {
+        if let Some(host) = self.browser_for(tab_id).and_then(|b| b.host()) {
+            let cef_path = CefString::from(path);
+            let settings = PdfPrintSettings::default();
+            host.print_to_pdf(Some(&cef_path), Some(&settings), None);
         }
     }
 
@@ -3268,6 +3284,42 @@ impl CefHost {
         if let Some(cb) = cb {
             let s = CefString::from(input);
             cb.cont(i32::from(accept), Some(&s));
+        }
+    }
+
+    pub fn respond_cert_error(&self, id: u64, proceed: bool) {
+        let cb = self
+            .shared
+            .inner
+            .lock()
+            .unwrap()
+            .cert_error_callbacks
+            .remove(&id);
+        if let Some(cb) = cb {
+            if proceed {
+                cb.cont();
+            } else {
+                cb.cancel();
+            }
+        }
+    }
+
+    pub fn respond_auth_prompt(&self, id: u64, username: &str, password: &str, submit: bool) {
+        let cb = self
+            .shared
+            .inner
+            .lock()
+            .unwrap()
+            .auth_callbacks
+            .remove(&id);
+        if let Some(cb) = cb {
+            if submit {
+                let u = CefString::from(username);
+                let p = CefString::from(password);
+                cb.cont(Some(&u), Some(&p));
+            } else {
+                cb.cancel();
+            }
         }
     }
 

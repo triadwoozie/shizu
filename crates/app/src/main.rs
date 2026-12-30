@@ -47,6 +47,8 @@ use egui_winit::winit::event::{
 use egui_winit::winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use egui_winit::winit::keyboard::{Key, ModifiersState, NamedKey};
 #[cfg(feature = "cef")]
+use egui_winit::winit::event::Ime;
+#[cfg(feature = "cef")]
 use egui_winit::winit::platform::scancode::PhysicalKeyExtScancode;
 use egui_winit::winit::window::{CursorGrabMode, Fullscreen, Icon, Window, WindowAttributes, WindowId};
 
@@ -3237,7 +3239,7 @@ impl BrowserApp {
                     cef.send_key_event(tab_id, pressed, vk, native_code, ch, mods);
                 }
                 WindowEvent::Ime(ime_ev) if self.webview_focused => match ime_ev {
-                    winit::event::Ime::Preedit(text, cursor) => {
+                    Ime::Preedit(text, cursor) => {
                         if text.is_empty() {
                             cef.ime_cancel_composition(tab_id);
                         } else {
@@ -3245,13 +3247,13 @@ impl BrowserApp {
                             cef.ime_set_composition(tab_id, text, range.0, range.1);
                         }
                     }
-                    winit::event::Ime::Commit(text) => {
+                    Ime::Commit(text) => {
                         cef.ime_commit_text(tab_id, text);
                     }
-                    winit::event::Ime::Disabled => {
+                    Ime::Disabled => {
                         cef.ime_cancel_composition(tab_id);
                     }
-                    winit::event::Ime::Enabled => {}
+                    Ime::Enabled => {}
                 },
                 WindowEvent::DroppedFile(path) => {
                     if let Some(p) = path.to_str() {
