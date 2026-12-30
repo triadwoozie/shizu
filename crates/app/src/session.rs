@@ -56,6 +56,7 @@ pub(crate) fn internal_title(url: &str) -> String {
         Some(InternalPage::About) => "Internal URLs".to_owned(),
         Some(InternalPage::Updates) => "Updates".to_owned(),
         Some(InternalPage::Welcome) => "Welcome".to_owned(),
+        Some(InternalPage::Mods) => "Mods".to_owned(),
         Some(InternalPage::Invaders) => "Invaders".to_owned(),
         None => url.to_owned(),
     }

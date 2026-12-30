@@ -2738,6 +2738,7 @@ pub(crate) fn internal_tab_icon(url: &str) -> IconKind {
         Some(crate::ui::internal_pages::InternalPage::Updates) => IconKind::Reload,
         Some(crate::ui::internal_pages::InternalPage::Welcome) => IconKind::Star,
         Some(crate::ui::internal_pages::InternalPage::Invaders) => IconKind::Cpu,
+        Some(crate::ui::internal_pages::InternalPage::Mods) => IconKind::Star,
         None => IconKind::Globe,
     }
 }

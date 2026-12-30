@@ -618,6 +618,20 @@ pub fn save_high_score(score: u32) {
     let _ = std::fs::write(dir.join("invaders_highscore.txt"), score.to_string());
 }
 
+#[must_use]
+pub fn load_scratchpad() -> String {
+    let path = profile_data_dir().join("scratchpad.txt");
+    std::fs::read_to_string(path).unwrap_or_default()
+}
+
+pub fn save_scratchpad(text: &str) {
+    let dir = profile_data_dir();
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let _ = std::fs::write(dir.join("scratchpad.txt"), text);
+}
+
 /// Time range selector for selective browsing data deletion.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ClearDataTimeRange {

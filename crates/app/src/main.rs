@@ -5,6 +5,7 @@ mod cef_host;
 #[cfg(all(feature = "cef", target_os = "linux"))]
 mod dmabuf;
 mod autocomplete;
+mod backup;
 mod config;
 mod favicons;
 mod fx_theme;
@@ -114,6 +115,8 @@ struct CliLaunchOptions {
     open_extensions: bool,
     open_downloads: bool,
     open_site_info: bool,
+    open_glance: Option<String>,
+    open_scratchpad: bool,
     zoom_percent: Option<i32>,
     settings_section: Option<String>,
     wide_url_bar: bool,
@@ -155,6 +158,12 @@ fn parse_cli_options() -> CliLaunchOptions {
             "--open-extensions" => opts.open_extensions = true,
             "--open-downloads" => opts.open_downloads = true,
             "--open-site-info" => opts.open_site_info = true,
+            "--open-scratchpad" => opts.open_scratchpad = true,
+            "--open-glance" => {
+                if let Some(u) = args.next() {
+                    opts.open_glance = Some(u);
+                }
+            }
             "--compact" => opts.compact_mode = true,
             "--bookmarks-bar" => opts.bookmarks_bar = Some(true),
             "--no-bookmarks-bar" => opts.bookmarks_bar = Some(false),
@@ -244,6 +253,11 @@ struct BrowserApp {
     crashed_tabs: HashMap<TabId, String>,
     credentials: Vec<storage::SavedCredential>,
     vault_password: Option<zeroize::Zeroizing<String>>,
+    vault_unlocked_at: Option<Instant>,
+    scratchpad_open: bool,
+    scratchpad_text: String,
+    scratchpad_dirty_since: Option<Instant>,
+    glance: ui::glance::GlanceState,
     settings_dirty_since: Option<Instant>,
     #[cfg(unix)]
     ipc_server: Option<ipc::IpcServer>,
@@ -577,6 +591,18 @@ impl BrowserApp {
                 }
             },
             vault_password: None,
+            vault_unlocked_at: None,
+            scratchpad_open: cli.open_scratchpad,
+            scratchpad_text: storage::load_scratchpad(),
+            scratchpad_dirty_since: None,
+            glance: {
+                let mut g = ui::glance::GlanceState::default();
+                if let Some(u) = cli.open_glance {
+                    let t = display_title_from_url(&u);
+                    g.open_url(t, u);
+                }
+                g
+            },
             settings_dirty_since: None,
             #[cfg(unix)]
             ipc_server: {
@@ -2546,6 +2572,7 @@ impl BrowserApp {
                         {
                             Ok(()) => {
                                 self.vault_password = Some(zeroize::Zeroizing::new(pw));
+                                self.vault_unlocked_at = Some(Instant::now());
                                 self.page_state.vault_encrypted = true;
                                 self.page_state.vault_locked = false;
                                 self.page_state.vault_status = "Vault encrypted".to_owned();
@@ -2570,6 +2597,7 @@ impl BrowserApp {
                         Ok(creds) => {
                             self.credentials = creds;
                             self.vault_password = Some(zeroize::Zeroizing::new(pw));
+                            self.vault_unlocked_at = Some(Instant::now());
                             self.page_state.vault_encrypted = true;
                             self.page_state.vault_locked = false;
                             self.page_state.vault_status = "Unlocked".to_owned();
@@ -2583,9 +2611,170 @@ impl BrowserApp {
                     if self.page_state.vault_encrypted {
                         self.credentials.clear();
                         self.vault_password = None;
+                        self.vault_unlocked_at = None;
                         self.page_state.vault_locked = true;
                         self.page_state.vault_status = "Locked".to_owned();
                     }
+                }
+                UiAction::AddAdblockExtraList(url) => {
+                    let trimmed = url.trim().to_owned();
+                    if trimmed.starts_with("https://")
+                        && !self.config.adblock_extra_lists.contains(&trimmed)
+                    {
+                        self.config.adblock_extra_lists.push(trimmed);
+                        save_settings(&self.config);
+                    }
+                }
+                UiAction::RemoveAdblockExtraList(idx) => {
+                    if idx < self.config.adblock_extra_lists.len() {
+                        self.config.adblock_extra_lists.remove(idx);
+                        save_settings(&self.config);
+                    }
+                }
+                UiAction::SetVaultAutoLockMinutes(mins) => {
+                    self.config.vault_auto_lock_minutes = mins;
+                    save_settings(&self.config);
+                }
+                UiAction::ExportEncryptedBackup(pw) => {
+                    if let Some(path) = platform::pick_save_file(
+                        "Export Encrypted Backup",
+                        "shizu-backup.shizu-backup",
+                    ) {
+                        let bundle = backup::BackupBundle {
+                            version: 1,
+                            settings: self.config.clone(),
+                            bookmarks: self.bookmarks.clone(),
+                            session: Some(snapshot_from_state(
+                                &self.state,
+                                self.config.restore_session,
+                            )),
+                            credentials: self.credentials.clone(),
+                        };
+                        match backup::export_encrypted_backup(
+                            std::path::Path::new(&path),
+                            &bundle,
+                            &pw,
+                            vault::DEFAULT_KDF_ITERS,
+                        ) {
+                            Ok(()) => {
+                                self.page_state.backup_status = "Backup exported".to_owned();
+                            }
+                            Err(err) => {
+                                self.page_state.backup_status = format!("Export failed: {err}");
+                            }
+                        }
+                    }
+                }
+                UiAction::ImportEncryptedBackup(pw) => {
+                    let paths = platform::pick_open_files(
+                        "Import Encrypted Backup",
+                        "",
+                        false,
+                        Some("Shizu Backup"),
+                        Some("*.shizu-backup"),
+                    );
+                    if let Some(path) = paths.into_iter().next() {
+                        match backup::import_encrypted_backup(std::path::Path::new(&path), &pw) {
+                            Ok(bundle) => {
+                                self.config = bundle.settings;
+                                save_settings(&self.config);
+                                self.adblock.set_enabled(self.config.adblock_enabled);
+                                self.adblock
+                                    .set_custom_rules(&self.config.custom_adblock_rules);
+                                self.bookmarks = bundle.bookmarks;
+                                save_bookmarks(&self.bookmarks);
+                                if let Some(snap) = bundle.session {
+                                    self.state = restore_state_from_snapshot(snap);
+                                    self.persist_session();
+                                }
+                                if !bundle.credentials.is_empty() {
+                                    self.credentials = bundle.credentials;
+                                    self.persist_credentials();
+                                }
+                                self.sync_url_draft();
+                                self.page_state.backup_status = "Backup restored".to_owned();
+                            }
+                            Err(err) => {
+                                self.page_state.backup_status = format!("Import failed: {err}");
+                            }
+                        }
+                    }
+                }
+                UiAction::ToggleScratchpad => {
+                    self.scratchpad_open = !self.scratchpad_open;
+                }
+                UiAction::ReopenClosedTabAt(idx) => {
+                    if idx < self.recently_closed.len() {
+                        let (ws_id, title, url) = self.recently_closed.remove(idx);
+                        let target_ws = if self.state.workspace(ws_id).is_some() {
+                            ws_id
+                        } else {
+                            self.state.active_workspace_id()
+                        };
+                        self.state.switch_workspace(target_ws);
+                        self.state.open_tab(target_ws, title, url, true);
+                        self.sync_url_draft();
+                        self.activate_cef_for_current_tab();
+                        changed = true;
+                    }
+                }
+                UiAction::ResetSiteZoom(host) => {
+                    if self.config.site_zoom.remove(&host).is_some() {
+                        save_settings(&self.config);
+                        if self
+                            .state
+                            .active_tab_id()
+                            .and_then(|id| self.state.tab(id))
+                            .and_then(|t| extract_host(&t.url))
+                            .as_deref()
+                            == Some(host.as_str())
+                        {
+                            self.zoom_percent = self.config.default_zoom_percent;
+                        }
+                    }
+                }
+                UiAction::OpenGlance { title, url } => {
+                    self.glance.open_url(title, url);
+                }
+                UiAction::ToggleMod(mod_id) => {
+                    if let Some(pos) = self.config.installed_mods.iter().position(|id| id == &mod_id)
+                    {
+                        self.config.installed_mods.remove(pos);
+                    } else {
+                        self.config.installed_mods.push(mod_id.clone());
+                        match mod_id.as_str() {
+                            "oled-black" => {
+                                self.config.theme = config::ThemeMode::PureBlack;
+                                apply_theme(&self.egui_ctx, self.config.theme, self.config.accent);
+                            }
+                            "focus-type" => {
+                                self.config.ui_font_size_px = 14;
+                                theme::apply_ui_font_scale(
+                                    &self.egui_ctx,
+                                    self.config.ui_font_family,
+                                    14,
+                                );
+                            }
+                            "compact-rail" => {
+                                self.config.sidebar_width_px = 192;
+                                self.config.ui_density = config::UiDensity::Tight;
+                            }
+                            "strict-shields" => {
+                                self.config.https_first = true;
+                                self.config.do_not_track = true;
+                                self.config.strict_site_isolation = true;
+                                self.config.cosmetic_filtering = true;
+                            }
+                            "battery-lru" => {
+                                self.config.memory_saver_mode = config::MemorySaverMode::Maximum;
+                            }
+                            "rounded-chrome" => {
+                                self.config.rounding_scale_px = 8;
+                            }
+                            _ => {}
+                        }
+                    }
+                    save_settings(&self.config);
                 }
                 UiAction::ConfirmExternalProtocol { url, allow } => {
                     self.external_protocol_url = None;
@@ -3449,6 +3638,10 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
 
         match event {
             WindowEvent::CloseRequested => {
+                self.flush_settings_if_dirty(true);
+                if self.scratchpad_dirty_since.take().is_some() {
+                    storage::save_scratchpad(&self.scratchpad_text);
+                }
                 self.persist_session();
                 #[cfg(feature = "cef")]
                 if let Some(cef) = self.cef_host.take() {
@@ -3670,7 +3863,55 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
                         ui.ctx(),
                         &modal_palette,
                         &self.state,
+                        &self.recently_closed,
                         &mut self.command_palette,
+                        &mut actions,
+                    );
+                    if self.scratchpad_open {
+                        egui::Area::new(Id::unique("shizu_scratchpad"))
+                            .order(egui::Order::Foreground)
+                            .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-16.0, -16.0))
+                            .show(ui.ctx(), |ui| {
+                                egui::Frame::new()
+                                    .fill(modal_palette.popover_bg)
+                                    .stroke(egui::Stroke::new(1.0, modal_palette.border_contrast))
+                                    .corner_radius(egui::CornerRadius::same(theme::MODAL_RADIUS))
+                                    .inner_margin(egui::Margin::same(12))
+                                    .show(ui, |ui| {
+                                        ui.set_width(300.0);
+                                        ui.horizontal(|ui| {
+                                            ui.label(
+                                                egui::RichText::new("Scratchpad")
+                                                    .size(13.0)
+                                                    .strong()
+                                                    .color(modal_palette.text_primary),
+                                            );
+                                            ui.with_layout(
+                                                egui::Layout::right_to_left(egui::Align::Center),
+                                                |ui| {
+                                                    if ui.small_button("Close").clicked() {
+                                                        self.scratchpad_open = false;
+                                                    }
+                                                },
+                                            );
+                                        });
+                                        ui.add_space(6.0);
+                                        let resp = ui.add(
+                                            egui::TextEdit::multiline(&mut self.scratchpad_text)
+                                                .desired_rows(8)
+                                                .desired_width(f32::INFINITY)
+                                                .hint_text("Quick notes (auto-saved locally)..."),
+                                        );
+                                        if resp.changed() {
+                                            self.scratchpad_dirty_since = Some(Instant::now());
+                                        }
+                                    });
+                            });
+                    }
+                    ui::glance::show_glance_modal(
+                        ui.ctx(),
+                        &modal_palette,
+                        &mut self.glance,
                         &mut actions,
                     );
                 });
@@ -3812,23 +4053,58 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        let now = Instant::now();
+        let mut next_wake: Option<Instant> = None;
+
         if let Some(since) = self.settings_dirty_since {
             let flush_at = since + Duration::from_millis(250);
-            if Instant::now() >= flush_at {
+            if now >= flush_at {
                 self.flush_settings_if_dirty(true);
-                event_loop.set_control_flow(ControlFlow::Wait);
             } else {
-                event_loop.set_control_flow(ControlFlow::WaitUntil(flush_at));
+                next_wake = Some(next_wake.map_or(flush_at, |w| w.min(flush_at)));
+            }
+        }
+        if let Some(since) = self.scratchpad_dirty_since {
+            let flush_at = since + Duration::from_millis(400);
+            if now >= flush_at {
+                self.scratchpad_dirty_since = None;
+                storage::save_scratchpad(&self.scratchpad_text);
+            } else {
+                next_wake = Some(next_wake.map_or(flush_at, |w| w.min(flush_at)));
+            }
+        }
+        if self.config.vault_auto_lock_minutes > 0 {
+            if let Some(unlocked_at) = self.vault_unlocked_at {
+                let lock_at = unlocked_at
+                    + Duration::from_secs(u64::from(self.config.vault_auto_lock_minutes) * 60);
+                if now >= lock_at {
+                    self.credentials.clear();
+                    self.vault_password = None;
+                    self.vault_unlocked_at = None;
+                    self.page_state.vault_locked = true;
+                    self.page_state.vault_status = "Auto-locked".to_owned();
+                    if let Some(window) = &self.window {
+                        window.request_redraw();
+                    }
+                } else {
+                    next_wake = Some(next_wake.map_or(lock_at, |w| w.min(lock_at)));
+                }
             }
         }
         if let Some(deadline) = self.next_repaint_at {
-            if Instant::now() >= deadline {
+            if now >= deadline {
                 self.next_repaint_at = None;
-                event_loop.set_control_flow(ControlFlow::Wait);
                 if let Some(window) = &self.window {
                     window.request_redraw();
                 }
+            } else {
+                next_wake = Some(next_wake.map_or(deadline, |w| w.min(deadline)));
             }
+        }
+        if let Some(wake) = next_wake {
+            event_loop.set_control_flow(ControlFlow::WaitUntil(wake));
+        } else {
+            event_loop.set_control_flow(ControlFlow::Wait);
         }
     }
 }

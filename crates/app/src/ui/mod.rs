@@ -2,9 +2,12 @@
 
 pub mod command_palette;
 pub mod downloads_page;
+pub mod glance;
+pub mod history_page;
 pub mod icons;
 pub mod internal_pages;
 pub mod invaders;
+pub mod mods_page;
 pub mod settings_page;
 pub mod sidebar;
 pub mod topbar;
@@ -438,6 +441,19 @@ pub enum UiAction {
     EncryptVault(String),
     UnlockVault(String),
     LockVault,
+    AddAdblockExtraList(String),
+    RemoveAdblockExtraList(usize),
+    SetVaultAutoLockMinutes(u32),
+    ExportEncryptedBackup(String),
+    ImportEncryptedBackup(String),
+    ToggleScratchpad,
+    ReopenClosedTabAt(usize),
+    ResetSiteZoom(String),
+    OpenGlance {
+        title: String,
+        url: String,
+    },
+    ToggleMod(String),
     ConfirmExternalProtocol {
         url: String,
         allow: bool,

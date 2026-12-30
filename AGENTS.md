@@ -11,7 +11,7 @@ We are building a cross-platform (Linux + Windows 10/11) resource-conscious desk
 - Local Chromium compilation (always link prebuilt CEF via `CEF_PATH`).
 - Rounded inner webview corners or outer padded frame around web pages.
 - `backdrop-filter: blur()` inside CSS or continuous idle animations (compositor window blur behind translucent browser chrome is enabled; inner webview stays opaque).
-- Glance previews, Mods store, gradient builder.
+- Gradient builder.
 - Split View grouped tab rows (deferred to v2).
 
 ## 2. Pinned Stack (Exact Versions)

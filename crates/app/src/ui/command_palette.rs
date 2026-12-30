@@ -104,7 +104,11 @@ fn truncate_ellipsis(s: &str, max_chars: usize) -> std::borrow::Cow<'_, str> {
     std::borrow::Cow::Owned(format!("{}…", &s[..cut]))
 }
 
-fn build_entries(state: &BrowserState, query: &str) -> Vec<PaletteEntry> {
+fn build_entries(
+    state: &BrowserState,
+    recently_closed: &[(core::WorkspaceId, String, String)],
+    query: &str,
+) -> Vec<PaletteEntry> {
     const MAX_ENTRIES: usize = 12;
     let q = query.trim().to_ascii_lowercase();
     let score_pair = |label: &str, detail: &str| -> Option<i32> {
@@ -305,6 +309,30 @@ fn build_entries(state: &BrowserState, query: &str) -> Vec<PaletteEntry> {
             "Local vault (0600)".to_owned(),
             UiAction::ImportPasswordsCsv,
         ),
+        (
+            "ACT",
+            "Toggle Scratchpad".to_owned(),
+            "Persistent plain-text notes".to_owned(),
+            UiAction::ToggleScratchpad,
+        ),
+        (
+            "GO",
+            "Mods Store".to_owned(),
+            "browser://mods".to_owned(),
+            UiAction::OpenInternal {
+                url: "browser://mods",
+                title: "Mods",
+            },
+        ),
+        (
+            "ACT",
+            "Open Glance Preview".to_owned(),
+            "Quick link preview".to_owned(),
+            UiAction::OpenGlance {
+                title: "Shizu GitHub".to_owned(),
+                url: "https://github.com/triadwoozie/shizu".to_owned(),
+            },
+        ),
     ];
 
     for (kind, label, detail, action) in static_actions {
@@ -321,6 +349,22 @@ fn build_entries(state: &BrowserState, query: &str) -> Vec<PaletteEntry> {
         }
     }
 
+    // Recently closed tabs (newest first, up to 10)
+    for (idx, (_, title, url)) in recently_closed.iter().enumerate().rev().take(10) {
+        let label_ref = if title.is_empty() { url.as_str() } else { title.as_str() };
+        if let Some(sc) = score_pair(label_ref, url.as_str()) {
+            scored.push((
+                sc - 5,
+                PaletteEntry {
+                    kind: "CLOSED",
+                    label: label_ref.to_owned(),
+                    detail: url.clone(),
+                    action: UiAction::ReopenClosedTabAt(idx),
+                },
+            ));
+        }
+    }
+
     if !q.is_empty() {
         scored.sort_by(|a, b| b.0.cmp(&a.0));
     }
@@ -332,6 +376,7 @@ pub fn show_command_palette(
     ctx: &egui::Context,
     p: &Palette,
     state: &BrowserState,
+    recently_closed: &[(core::WorkspaceId, String, String)],
     palette: &mut CommandPaletteState,
     actions: &mut Vec<UiAction>,
 ) {
@@ -339,7 +384,7 @@ pub fn show_command_palette(
         return;
     }
 
-    let entries = build_entries(state, &palette.query);
+    let entries = build_entries(state, recently_closed, &palette.query);
     if !entries.is_empty() {
         palette.selected = palette.selected.min(entries.len() - 1);
     } else {

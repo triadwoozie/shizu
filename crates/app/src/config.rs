@@ -1257,6 +1257,12 @@ pub struct UiConfig {
     pub site_zoom: HashMap<String, i32>,
     #[serde(default)]
     pub custom_adblock_rules: Vec<String>,
+    #[serde(default)]
+    pub adblock_extra_lists: Vec<String>,
+    #[serde(default)]
+    pub vault_auto_lock_minutes: u32,
+    #[serde(default)]
+    pub installed_mods: Vec<String>,
 }
 
 impl Default for UiConfig {
@@ -1325,6 +1331,9 @@ impl Default for UiConfig {
             site_permissions: HashMap::new(),
             site_zoom: HashMap::new(),
             custom_adblock_rules: Vec::new(),
+            adblock_extra_lists: Vec::new(),
+            vault_auto_lock_minutes: 15,
+            installed_mods: Vec::new(),
         }
     }
 }

@@ -1560,6 +1560,60 @@ fn show_cat_shields(
             });
         }
     });
+
+    ui.add_space(12.0);
+    settings_card(ui, p, |ui| {
+        settings_row(
+            ui,
+            p,
+            "Extra filter-list subscriptions",
+            Some("HTTPS-only Adblock Plus / uBO list URLs (saved for updates)"),
+            |ui| {
+                if action_button(ui, p, "Add", false).clicked() {
+                    let url = page_state.new_adblock_extra_list.trim().to_owned();
+                    if url.starts_with("https://") {
+                        actions.push(UiAction::AddAdblockExtraList(url));
+                        page_state.new_adblock_extra_list.clear();
+                    }
+                }
+                ui.add_space(6.0);
+                ui.add(
+                    TextEdit::singleline(&mut page_state.new_adblock_extra_list)
+                        .hint_text("https://easylist.to/...")
+                        .desired_width(210.0),
+                );
+            },
+        );
+        for (idx, list_url) in config.adblock_extra_lists.iter().enumerate() {
+            row_divider(ui, p);
+            settings_row(ui, p, list_url, None, |ui| {
+                if action_button(ui, p, "Remove", false).clicked() {
+                    actions.push(UiAction::RemoveAdblockExtraList(idx));
+                }
+            });
+        }
+        row_divider(ui, p);
+        let result_label = match page_state.adblock_test_result {
+            Some(true) => Some("Result: BLOCKED"),
+            Some(false) => Some("Result: ALLOWED"),
+            None => Some("Test any URL against active lists + custom rules"),
+        };
+        settings_row(ui, p, "Rule tester", result_label, |ui| {
+            if action_button(ui, p, "Test", false).clicked() {
+                let u = page_state.adblock_test_url.trim();
+                if !u.is_empty() {
+                    page_state.adblock_test_result =
+                        Some(adblock.should_block_bool(u, u, "script", "GET"));
+                }
+            }
+            ui.add_space(6.0);
+            ui.add(
+                TextEdit::singleline(&mut page_state.adblock_test_url)
+                    .hint_text("https://ads.example.com/a.js")
+                    .desired_width(210.0),
+            );
+        });
+    });
 }
 
 fn show_cat_privacy(
@@ -1733,6 +1787,79 @@ fn show_cat_privacy(
             });
         }
         row_divider(ui, p);
+
+        let cur_lock_label = match config.vault_auto_lock_minutes {
+            0 => "Off",
+            5 => "5 min",
+            15 => "15 min",
+            60 => "60 min",
+            _ => "15 min",
+        };
+        settings_row(
+            ui,
+            p,
+            "Vault auto-lock",
+            Some("Automatically lock encrypted vault and wipe in-memory passwords after inactivity"),
+            |ui| {
+                let mut selected = config.vault_auto_lock_minutes;
+                egui::ComboBox::from_id_salt("vault_auto_lock_combo")
+                    .selected_text(cur_lock_label)
+                    .width(96.0)
+                    .show_ui(ui, |ui| {
+                        for (val, lbl) in [(0, "Off"), (5, "5 min"), (15, "15 min"), (60, "60 min")] {
+                            if ui.selectable_value(&mut selected, val, lbl).clicked() {
+                                actions.push(UiAction::SetVaultAutoLockMinutes(val));
+                            }
+                        }
+                    });
+            },
+        );
+        row_divider(ui, p);
+
+        let backup_sub = if page_state.backup_status.is_empty() {
+            "Single encrypted .shizu-backup (settings + bookmarks + session + credentials)".to_owned()
+        } else {
+            page_state.backup_status.clone()
+        };
+        settings_row(ui, p, "Encrypted backup bundle", Some(&backup_sub), |ui| {
+            if action_button(ui, p, "Import", false).clicked() {
+                let pw = std::mem::take(&mut page_state.backup_password_draft);
+                if !pw.is_empty() {
+                    actions.push(UiAction::ImportEncryptedBackup(pw));
+                } else {
+                    page_state.backup_status = "Enter backup password first".to_owned();
+                }
+            }
+            if action_button(ui, p, "Export", false).clicked() {
+                let pw = std::mem::take(&mut page_state.backup_password_draft);
+                if !pw.is_empty() {
+                    actions.push(UiAction::ExportEncryptedBackup(pw));
+                } else {
+                    page_state.backup_status = "Enter backup password first".to_owned();
+                }
+            }
+            ui.add_space(6.0);
+            ui.add(
+                TextEdit::singleline(&mut page_state.backup_password_draft)
+                    .password(true)
+                    .hint_text("Backup password")
+                    .desired_width(140.0),
+            );
+        });
+        row_divider(ui, p);
+
+        if !config.site_zoom.is_empty() {
+            let mut hosts: Vec<(&String, &i32)> = config.site_zoom.iter().collect();
+            hosts.sort_by_key(|(h, _)| h.as_str());
+            for (host, pct) in hosts {
+                settings_row(ui, p, host, Some(&format!("Zoom override: {pct}%")), |ui| {
+                    if action_button(ui, p, "Reset zoom", false).clicked() {
+                        actions.push(UiAction::ResetSiteZoom(host.clone()));
+                    }
+                });
+                row_divider(ui, p);
+            }
+        }
 
         settings_row(
             ui,
