@@ -883,6 +883,169 @@ fn shifted_top_row_digits_map_to_vk_digits_not_nav_keys() {
     }
 }
 
+#[cfg(feature = "cef")]
+#[test]
+fn physical_key_maps_to_linux_x11_keycode_evdev_plus_8() {
+    use crate::cef_host::winit_physical_key_to_x11_keycode;
+    use egui_winit::winit::keyboard::{KeyCode, PhysicalKey};
+
+    let cases = [
+        (KeyCode::KeyW, 25),       // evdev 17 + 8
+        (KeyCode::KeyA, 38),       // evdev 30 + 8
+        (KeyCode::KeyS, 39),       // evdev 31 + 8
+        (KeyCode::KeyD, 40),       // evdev 32 + 8
+        (KeyCode::Space, 65),      // evdev 57 + 8
+        (KeyCode::ShiftLeft, 50),  // evdev 42 + 8
+        (KeyCode::Escape, 9),      // evdev 1 + 8
+        (KeyCode::ArrowUp, 111),   // evdev 103 + 8
+        (KeyCode::Digit1, 10),     // evdev 2 + 8
+        (KeyCode::Digit0, 19),     // evdev 11 + 8
+    ];
+    for (code, expected_x11) in cases {
+        let got = winit_physical_key_to_x11_keycode(&PhysicalKey::Code(code));
+        assert_eq!(got, expected_x11, "{code:?} mapped to wrong X11 keycode {got}");
+    }
+}
+
+#[cfg(feature = "cef")]
+#[test]
+fn standalone_modifier_keys_set_vk_eventflags_and_suppress_char() {
+    use crate::cef_host::{
+        cef_key_modifiers, is_pure_modifier_key, winit_key_to_vk,
+        winit_physical_key_to_x11_keycode,
+    };
+    use egui_winit::winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
+
+    assert_eq!(winit_key_to_vk(&Key::Named(NamedKey::Shift)), 0x10);
+    assert_eq!(winit_key_to_vk(&Key::Named(NamedKey::Control)), 0x11);
+    assert_eq!(winit_key_to_vk(&Key::Named(NamedKey::Alt)), 0x12);
+    assert_eq!(winit_key_to_vk(&Key::Named(NamedKey::Super)), 0x5B);
+
+    assert_eq!(winit_physical_key_to_x11_keycode(&PhysicalKey::Code(KeyCode::ShiftLeft)), 50);
+    assert_eq!(winit_physical_key_to_x11_keycode(&PhysicalKey::Code(KeyCode::ShiftRight)), 62);
+
+    // ShiftLeft keydown immediately sets EVENTFLAG_SHIFT_DOWN (2) | EVENTFLAG_IS_LEFT (1024).
+    let sl_down = cef_key_modifiers(
+        ModifiersState::empty(),
+        false,
+        &PhysicalKey::Code(KeyCode::ShiftLeft),
+        true,
+    );
+    assert_eq!(sl_down, 2 | 1024);
+
+    // ShiftRight keyup clears EVENTFLAG_SHIFT_DOWN and keeps EVENTFLAG_IS_RIGHT (2048).
+    let sr_up = cef_key_modifiers(
+        ModifiersState::SHIFT,
+        false,
+        &PhysicalKey::Code(KeyCode::ShiftRight),
+        false,
+    );
+    assert_eq!(sr_up, 2048);
+
+    // Pure modifier keys must never emit KEYEVENT_CHAR.
+    assert!(is_pure_modifier_key(
+        &Key::Named(NamedKey::Shift),
+        &PhysicalKey::Code(KeyCode::ShiftLeft)
+    ));
+    assert!(!is_pure_modifier_key(
+        &Key::Character("w".into()),
+        &PhysicalKey::Code(KeyCode::KeyW)
+    ));
+}
+
+#[test]
+fn favicon_host_normalization_and_raster_candidate_ordering() {
+    use crate::favicons::FaviconCache;
+
+    assert_eq!(
+        FaviconCache::normalize_favicon_host("WWW.Gemini.Google.COM"),
+        "gemini.google.com"
+    );
+
+    let ordered = FaviconCache::select_ordered_icon_urls(&[
+        "https://www.gstatic.com/lamda/images/gemini_sparkle.svg".to_owned(),
+        "https://www.gstatic.com/lamda/images/favicon.ico".to_owned(),
+        "https://www.gstatic.com/lamda/images/icon_32.png".to_owned(),
+        "https://www.gstatic.com/lamda/images/icon.webp".to_owned(),
+        "javascript:alert(1)".to_owned(),
+    ]);
+    assert_eq!(
+        ordered,
+        vec![
+            "https://www.gstatic.com/lamda/images/icon_32.png",
+            "https://www.gstatic.com/lamda/images/favicon.ico",
+            "https://www.gstatic.com/lamda/images/icon.webp",
+            "https://www.gstatic.com/lamda/images/gemini_sparkle.svg",
+        ]
+    );
+}
+
+#[test]
+fn mouse_move_coalescer_and_pointer_lock_cursor_suppression() {
+    use crate::{effective_cursor_icon, MouseMoveCoalescer};
+    use egui::CursorIcon;
+
+    let mut c = MouseMoveCoalescer::default();
+    c.record_move(10, 20, 0);
+    c.record_move(15, 25, 0);
+    c.record_move(42, 88, 2);
+    assert_eq!(c.take_move(), Some((42, 88, 2)));
+    assert_eq!(c.take_move(), None);
+
+    c.record_locked_delta(1.5, -2.0);
+    c.record_locked_delta(2.5, 5.0);
+    assert_eq!(c.take_locked_delta(), Some((4.0, 3.0)));
+    assert_eq!(c.take_locked_delta(), None);
+
+    assert_eq!(effective_cursor_icon(true, CursorIcon::Default), CursorIcon::None);
+    assert_eq!(
+        effective_cursor_icon(true, CursorIcon::PointingHand),
+        CursorIcon::None
+    );
+    assert_eq!(
+        effective_cursor_icon(false, CursorIcon::PointingHand),
+        CursorIcon::PointingHand
+    );
+}
+
+#[cfg(feature = "cef")]
+#[test]
+fn dirty_rect_coalescing_merges_and_collapses_over_60_percent() {
+    use crate::cef_host::{coalesce_dirty_rects, DirtyRect};
+
+    // >60% coverage collapses to full-frame (empty vec).
+    let big = [DirtyRect {
+        x: 0,
+        y: 0,
+        width: 800,
+        height: 700,
+    }];
+    assert!(coalesce_dirty_rects(&big, 1000, 900).is_empty());
+
+    // Small set (<=6 rects) under 60% preserved as-is.
+    let small = [
+        DirtyRect { x: 0, y: 0, width: 50, height: 50 },
+        DirtyRect { x: 100, y: 100, width: 50, height: 50 },
+    ];
+    assert_eq!(coalesce_dirty_rects(&small, 1000, 1000).len(), 2);
+
+    // >6 small rects under 60% merge into a single bounding rect.
+    let many: Vec<DirtyRect> = (0..8)
+        .map(|i| DirtyRect {
+            x: i * 10,
+            y: i * 10,
+            width: 20,
+            height: 20,
+        })
+        .collect();
+    let merged = coalesce_dirty_rects(&many, 1000, 1000);
+    assert_eq!(merged.len(), 1);
+    assert_eq!(merged[0].x, 0);
+    assert_eq!(merged[0].y, 0);
+    assert_eq!(merged[0].width, 90);
+    assert_eq!(merged[0].height, 90);
+}
+
 #[test]
 fn autocomplete_rejects_mid_word_noise_and_caps_history_at_two() {
     use crate::autocomplete::{

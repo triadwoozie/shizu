@@ -16,7 +16,8 @@ use cef::*;
 use core::TabId;
 use crate::storage::{downloads_dir, unique_download_path, DownloadEntry, DownloadState};
 use egui_winit::winit::event_loop::EventLoopProxy;
-use egui_winit::winit::keyboard::{Key, ModifiersState, NamedKey};
+use egui_winit::winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
+use egui_winit::winit::platform::scancode::PhysicalKeyExtScancode;
 
 /// Custom wake-up event sent from CEF's UI thread to `winit` (reactive, zero polling).
 #[derive(Clone, Debug)]
@@ -32,6 +33,52 @@ pub struct DirtyRect {
     pub y: u32,
     pub width: u32,
     pub height: u32,
+}
+
+/// Coalesces `dirty_rects` to avoid submitting dozens of tiny `write_texture` commands.
+/// Returns an empty `Vec` to signal a single full-frame upload when rects are empty
+/// or cover more than ~60% of the viewport area.
+#[must_use]
+pub fn coalesce_dirty_rects(rects: &[DirtyRect], w: u32, h: u32) -> Vec<DirtyRect> {
+    if rects.is_empty() || w == 0 || h == 0 {
+        return Vec::new();
+    }
+    let total_area = (w as u64).saturating_mul(h as u64);
+    let mut dirty_area: u64 = 0;
+    let mut min_x = u32::MAX;
+    let mut min_y = u32::MAX;
+    let mut max_x = 0u32;
+    let mut max_y = 0u32;
+    for r in rects {
+        if r.width == 0 || r.height == 0 {
+            continue;
+        }
+        dirty_area = dirty_area.saturating_add((r.width as u64).saturating_mul(r.height as u64));
+        min_x = min_x.min(r.x);
+        min_y = min_y.min(r.y);
+        max_x = max_x.max(r.x.saturating_add(r.width).min(w));
+        max_y = max_y.max(r.y.saturating_add(r.height).min(h));
+    }
+    if dirty_area == 0 || max_x <= min_x || max_y <= min_y {
+        return Vec::new();
+    }
+    if dirty_area.saturating_mul(10) > total_area.saturating_mul(6) {
+        return Vec::new();
+    }
+    if rects.len() > 6 {
+        let bbox = DirtyRect {
+            x: min_x,
+            y: min_y,
+            width: max_x - min_x,
+            height: max_y - min_y,
+        };
+        let bbox_area = (bbox.width as u64).saturating_mul(bbox.height as u64);
+        if bbox_area.saturating_mul(10) > total_area.saturating_mul(6) {
+            return Vec::new();
+        }
+        return vec![bbox];
+    }
+    rects.to_vec()
 }
 
 /// Raw BGRA frame delivered by CEF `OnPaint` along with dirty sub-rectangles.
@@ -138,6 +185,7 @@ struct CefShared {
     pending_downloads: Vec<DownloadEntry>,
     download_callbacks: HashMap<u32, DownloadItemCallback>,
     pending_popups: Vec<(String, bool)>,
+    pending_favicon_bitmaps: Vec<(String, u32, u32, Vec<u8>)>,
     pending_permissions: Vec<PendingPermissionRequest>,
     dismissed_permissions: Vec<u64>,
     permission_callbacks: HashMap<u64, PendingPermCallback>,
@@ -311,7 +359,9 @@ wrap_app! {
                     }
                 }
                 if cfg.hardware_accel {
+                    cmd.append_switch(Some(&CefString::from("ignore-gpu-blocklist")));
                     cmd.append_switch(Some(&CefString::from("enable-gpu-rasterization")));
+                    cmd.append_switch(Some(&CefString::from("enable-zero-copy")));
                 } else {
                     cmd.append_switch(Some(&CefString::from("disable-gpu")));
                 }
@@ -323,6 +373,18 @@ wrap_app! {
                     cmd.append_switch_with_value(
                         Some(&CefString::from("enable-features")),
                         Some(&CefString::from(features.as_str())),
+                    );
+                }
+                if _process_type.is_none() {
+                    let dmabuf = std::env::var("SHIZU_DMABUF").as_deref() == Ok("1");
+                    eprintln!(
+                        "[shizu-gpu] hardware_accel={} webgpu={} vulkan={} dmabuf={} ozone={:?} features={}",
+                        cfg.hardware_accel,
+                        cfg.experimental_webgpu,
+                        allow_vulkan,
+                        dmabuf,
+                        cfg.ozone_platform,
+                        features
                     );
                 }
             }
@@ -423,28 +485,24 @@ wrap_render_handler! {
             let is_active = {
                 let mut guard = self.shared.inner.lock().unwrap();
                 if let Some(tb) = guard.tabs.get_mut(&self.tab_id) {
-                    // If a previous frame wasn't drained yet on the same dimensions, merge dirty rects
-                    // up to a small cap so earlier regions aren't skipped without accumulating
-                    // unbounded overlapping rects during sustained WebGL animations.
+                    // Coalesce dirty rects so >60% coverage or many small rects collapse into
+                    // a single bounding rect or full-frame upload (avoids write_texture spikes).
                     let merged_rects = if tb.frame_dirty {
                         match &tb.cached_frame {
                             Some(prev)
                                 if prev.width == w
                                     && prev.height == h
                                     && !prev.dirty_rects.is_empty()
-                                    && !clamped_rects.is_empty()
-                                    && prev.dirty_rects.len() + clamped_rects.len() <= 8 =>
+                                    && !clamped_rects.is_empty() =>
                             {
                                 let mut combined = prev.dirty_rects.clone();
                                 combined.append(&mut clamped_rects);
-                                combined
+                                coalesce_dirty_rects(&combined, w, h)
                             }
                             _ => Vec::new(),
                         }
-                    } else if clamped_rects.len() > 8 {
-                        Vec::new()
                     } else {
-                        clamped_rects
+                        coalesce_dirty_rects(&clamped_rects, w, h)
                     };
 
                     if let Some(frame) = &mut tb.cached_frame {
@@ -492,19 +550,21 @@ wrap_render_handler! {
                     tb.frame_dirty = true;
                 }
                 let active = guard.is_active(self.tab_id);
-                if active {
-                    let should_sample = guard
+                let should_sample = active
+                    && guard
                         .last_sample_at
                         .is_none_or(|t| t.elapsed() >= std::time::Duration::from_millis(280));
-                    if should_sample {
-                        guard.sampled_grid = Some(sample_bgra_grid_3x3(slice, w, h));
-                        guard.last_sample_at = Some(std::time::Instant::now());
-                    }
+                if should_sample {
+                    guard.last_sample_at = Some(std::time::Instant::now());
                 }
-                active
+                (active, should_sample)
             };
 
-            if is_active {
+            if is_active.1 {
+                let grid = sample_bgra_grid_3x3(slice, w, h);
+                self.shared.inner.lock().unwrap().sampled_grid = Some(grid);
+            }
+            if is_active.0 {
                 let _ = self.shared.proxy.send_event(AppEvent::CefDirty);
             }
         }
@@ -646,40 +706,66 @@ wrap_display_handler! {
 
         fn on_favicon_urlchange(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             icon_urls: Option<&mut cef::CefStringList>,
         ) {
             let Some(list) = icon_urls else {
                 return;
             };
             let list_ptr: *mut cef_dll_sys::_cef_string_list_t = list.into();
-            let first_url = unsafe {
+            let urls: Vec<String> = unsafe {
                 let Some(raw) = list_ptr.as_mut() else {
                     return;
                 };
                 let count = cef_dll_sys::cef_string_list_size(raw);
-                let mut found = None;
+                let mut collected = Vec::with_capacity(count);
                 for i in 0..count {
                     let mut val: cef_dll_sys::cef_string_t = std::mem::zeroed();
                     if cef_dll_sys::cef_string_list_value(raw, i, &mut val) > 0 {
                         let s = CefString::from(std::ptr::from_ref(&val)).to_string();
                         if !s.is_empty() {
-                            found = Some(s);
-                            break;
+                            collected.push(s);
                         }
                     }
                 }
-                found
+                collected
             };
-            if let Some(fav_url) = first_url {
-                {
-                    let mut guard = self.shared.inner.lock().unwrap();
-                    if let Some(tb) = guard.tabs.get_mut(&self.tab_id) {
-                        tb.pending_favicon_url = Some(fav_url);
+            let ordered = crate::favicons::FaviconCache::select_ordered_icon_urls(&urls);
+            let Some(best_url) = ordered.first() else {
+                return;
+            };
+
+            // Store the best candidate URL on the tab for reference.
+            {
+                let mut guard = self.shared.inner.lock().unwrap();
+                if let Some(tb) = guard.tabs.get_mut(&self.tab_id) {
+                    tb.pending_favicon_url = Some(best_url.clone());
+                }
+            }
+
+            // Use Chromium's built-in image downloader & rasterizer (handles SVG/WebP/PNG/ICO/CDN)
+            // and cache the resulting bitmap under the normalized PAGE host, never the CDN host.
+            if let Some(b) = browser {
+                let page_url = b
+                    .main_frame()
+                    .map(|f| CefString::from(&f.url()).to_string())
+                    .unwrap_or_default();
+                let page_host = adblock_engine::extract_host(&page_url)
+                    .map(|h| crate::favicons::FaviconCache::normalize_favicon_host(&h))
+                    .unwrap_or_default();
+                if !page_host.is_empty() {
+                    if let Some(host) = b.host() {
+                        let mut cb = FaviconDownloadCallback::new(
+                            self.shared.clone(),
+                            page_host,
+                            self.tab_id,
+                        );
+                        let cef_url = CefString::from(best_url.as_str());
+                        host.download_image(Some(&cef_url), 1, 32, 0, Some(&mut cb));
                     }
                 }
-                self.shared.notify_if_active(self.tab_id);
             }
+            self.shared.notify_if_active(self.tab_id);
         }
 
         fn on_console_message(
@@ -2813,6 +2899,7 @@ impl CefHost {
                 host.was_hidden(0);
                 host.set_windowless_frame_rate(fps);
                 host.was_resized();
+                host.invalidate(PaintElementType::VIEW);
             }
         }
         cached
@@ -3266,6 +3353,7 @@ impl CefHost {
     ) {
         if let Some(browser) = self.browser_for(tab_id) {
             if let Some(host) = browser.host() {
+                let is_system_key = i32::from((modifiers & 8) != 0);
                 let ev = KeyEvent {
                     size: std::mem::size_of::<KeyEvent>(),
                     type_: if pressed {
@@ -3276,7 +3364,7 @@ impl CefHost {
                     modifiers,
                     windows_key_code: windows_vk,
                     native_key_code,
-                    is_system_key: 0,
+                    is_system_key,
                     focus_on_editable_field: 0,
                     ..Default::default()
                 };
@@ -3345,6 +3433,11 @@ impl CefHost {
     pub fn take_popups(&self) -> Vec<(String, bool)> {
         let mut guard = self.shared.inner.lock().unwrap();
         std::mem::take(&mut guard.pending_popups)
+    }
+
+    pub fn take_favicon_bitmaps(&self) -> Vec<(String, u32, u32, Vec<u8>)> {
+        let mut guard = self.shared.inner.lock().unwrap();
+        std::mem::take(&mut guard.pending_favicon_bitmaps)
     }
 
     pub fn take_permissions(&self) -> Vec<PendingPermissionRequest> {
@@ -3616,6 +3709,210 @@ pub fn cef_modifiers(mods: ModifiersState, left_down: bool) -> u32 {
     flags
 }
 
+/// Computes CEF `EVENTFLAG_*` for a keyboard event immediately from `PhysicalKey::Code`,
+/// setting `EVENTFLAG_SHIFT_DOWN` / `CONTROL_DOWN` / `ALT_DOWN` and `EVENTFLAG_IS_LEFT` (1024)
+/// / `EVENTFLAG_IS_RIGHT` (2048) without waiting for a subsequent `ModifiersChanged` event.
+#[must_use]
+pub fn cef_key_modifiers(
+    mods: ModifiersState,
+    left_down: bool,
+    physical_key: &PhysicalKey,
+    pressed: bool,
+) -> u32 {
+    let mut flags = cef_modifiers(mods, left_down);
+    const SHIFT_DOWN: u32 = 2;
+    const CONTROL_DOWN: u32 = 4;
+    const ALT_DOWN: u32 = 8;
+    const IS_LEFT: u32 = 1024;
+    const IS_RIGHT: u32 = 2048;
+
+    let set_bit = |f: &mut u32, bit: u32, on: bool| {
+        if on {
+            *f |= bit;
+        } else {
+            *f &= !bit;
+        }
+    };
+
+    if let PhysicalKey::Code(code) = physical_key {
+        match code {
+            KeyCode::ShiftLeft => {
+                flags |= IS_LEFT;
+                set_bit(&mut flags, SHIFT_DOWN, pressed);
+            }
+            KeyCode::ShiftRight => {
+                flags |= IS_RIGHT;
+                set_bit(&mut flags, SHIFT_DOWN, pressed);
+            }
+            KeyCode::ControlLeft => {
+                flags |= IS_LEFT;
+                set_bit(&mut flags, CONTROL_DOWN, pressed);
+            }
+            KeyCode::ControlRight => {
+                flags |= IS_RIGHT;
+                set_bit(&mut flags, CONTROL_DOWN, pressed);
+            }
+            KeyCode::AltLeft => {
+                flags |= IS_LEFT;
+                set_bit(&mut flags, ALT_DOWN, pressed);
+            }
+            KeyCode::AltRight => {
+                flags |= IS_RIGHT;
+                set_bit(&mut flags, ALT_DOWN, pressed);
+            }
+            KeyCode::SuperLeft => flags |= IS_LEFT,
+            KeyCode::SuperRight => flags |= IS_RIGHT,
+            _ => {}
+        }
+    }
+    flags
+}
+
+/// Returns `true` when `key` is a pure modifier key that must not emit `KEYEVENT_CHAR`.
+#[must_use]
+pub fn is_pure_modifier_key(key: &Key, physical_key: &PhysicalKey) -> bool {
+    if matches!(
+        key,
+        Key::Named(NamedKey::Shift | NamedKey::Control | NamedKey::Alt | NamedKey::Super)
+    ) {
+        return true;
+    }
+    matches!(
+        physical_key,
+        PhysicalKey::Code(
+            KeyCode::ShiftLeft
+                | KeyCode::ShiftRight
+                | KeyCode::ControlLeft
+                | KeyCode::ControlRight
+                | KeyCode::AltLeft
+                | KeyCode::AltRight
+                | KeyCode::SuperLeft
+                | KeyCode::SuperRight
+        )
+    )
+}
+
+/// Maps `winit::keyboard::PhysicalKey` to Linux X11 hardware keycode (`evdev + 8`)
+/// so Chromium/CEF populates DOM `KeyboardEvent.code` (`"KeyW"`, `"Space"`, `"ShiftLeft"`, etc.)
+/// for canvas, WASM, and WebGPU games.
+#[must_use]
+pub fn winit_physical_key_to_x11_keycode(physical_key: &PhysicalKey) -> i32 {
+    let evdev: Option<i32> = match physical_key {
+        PhysicalKey::Code(code) => match code {
+            KeyCode::Escape => Some(1),
+            KeyCode::Digit1 => Some(2),
+            KeyCode::Digit2 => Some(3),
+            KeyCode::Digit3 => Some(4),
+            KeyCode::Digit4 => Some(5),
+            KeyCode::Digit5 => Some(6),
+            KeyCode::Digit6 => Some(7),
+            KeyCode::Digit7 => Some(8),
+            KeyCode::Digit8 => Some(9),
+            KeyCode::Digit9 => Some(10),
+            KeyCode::Digit0 => Some(11),
+            KeyCode::Minus => Some(12),
+            KeyCode::Equal => Some(13),
+            KeyCode::Backspace => Some(14),
+            KeyCode::Tab => Some(15),
+            KeyCode::KeyQ => Some(16),
+            KeyCode::KeyW => Some(17),
+            KeyCode::KeyE => Some(18),
+            KeyCode::KeyR => Some(19),
+            KeyCode::KeyT => Some(20),
+            KeyCode::KeyY => Some(21),
+            KeyCode::KeyU => Some(22),
+            KeyCode::KeyI => Some(23),
+            KeyCode::KeyO => Some(24),
+            KeyCode::KeyP => Some(25),
+            KeyCode::BracketLeft => Some(26),
+            KeyCode::BracketRight => Some(27),
+            KeyCode::Enter => Some(28),
+            KeyCode::ControlLeft => Some(29),
+            KeyCode::KeyA => Some(30),
+            KeyCode::KeyS => Some(31),
+            KeyCode::KeyD => Some(32),
+            KeyCode::KeyF => Some(33),
+            KeyCode::KeyG => Some(34),
+            KeyCode::KeyH => Some(35),
+            KeyCode::KeyJ => Some(36),
+            KeyCode::KeyK => Some(37),
+            KeyCode::KeyL => Some(38),
+            KeyCode::Semicolon => Some(39),
+            KeyCode::Quote => Some(40),
+            KeyCode::Backquote => Some(41),
+            KeyCode::ShiftLeft => Some(42),
+            KeyCode::Backslash => Some(43),
+            KeyCode::KeyZ => Some(44),
+            KeyCode::KeyX => Some(45),
+            KeyCode::KeyC => Some(46),
+            KeyCode::KeyV => Some(47),
+            KeyCode::KeyB => Some(48),
+            KeyCode::KeyN => Some(49),
+            KeyCode::KeyM => Some(50),
+            KeyCode::Comma => Some(51),
+            KeyCode::Period => Some(52),
+            KeyCode::Slash => Some(53),
+            KeyCode::ShiftRight => Some(54),
+            KeyCode::NumpadMultiply => Some(55),
+            KeyCode::AltLeft => Some(56),
+            KeyCode::Space => Some(57),
+            KeyCode::CapsLock => Some(58),
+            KeyCode::F1 => Some(59),
+            KeyCode::F2 => Some(60),
+            KeyCode::F3 => Some(61),
+            KeyCode::F4 => Some(62),
+            KeyCode::F5 => Some(63),
+            KeyCode::F6 => Some(64),
+            KeyCode::F7 => Some(65),
+            KeyCode::F8 => Some(66),
+            KeyCode::F9 => Some(67),
+            KeyCode::F10 => Some(68),
+            KeyCode::NumLock => Some(69),
+            KeyCode::ScrollLock => Some(70),
+            KeyCode::Numpad7 => Some(71),
+            KeyCode::Numpad8 => Some(72),
+            KeyCode::Numpad9 => Some(73),
+            KeyCode::NumpadSubtract => Some(74),
+            KeyCode::Numpad4 => Some(75),
+            KeyCode::Numpad5 => Some(76),
+            KeyCode::Numpad6 => Some(77),
+            KeyCode::NumpadAdd => Some(78),
+            KeyCode::Numpad1 => Some(79),
+            KeyCode::Numpad2 => Some(80),
+            KeyCode::Numpad3 => Some(81),
+            KeyCode::Numpad0 => Some(82),
+            KeyCode::NumpadDecimal => Some(83),
+            KeyCode::F11 => Some(87),
+            KeyCode::F12 => Some(88),
+            KeyCode::NumpadEnter => Some(96),
+            KeyCode::ControlRight => Some(97),
+            KeyCode::NumpadDivide => Some(98),
+            KeyCode::AltRight => Some(100),
+            KeyCode::Home => Some(102),
+            KeyCode::ArrowUp => Some(103),
+            KeyCode::PageUp => Some(104),
+            KeyCode::ArrowLeft => Some(105),
+            KeyCode::ArrowRight => Some(106),
+            KeyCode::End => Some(107),
+            KeyCode::ArrowDown => Some(108),
+            KeyCode::PageDown => Some(109),
+            KeyCode::Insert => Some(110),
+            KeyCode::Delete => Some(111),
+            KeyCode::SuperLeft => Some(125),
+            KeyCode::SuperRight => Some(126),
+            _ => None,
+        },
+        PhysicalKey::Unidentified(_) => None,
+    };
+    if let Some(code) = evdev {
+        code + 8
+    } else if let Some(sc) = physical_key.to_scancode() {
+        (sc + 8) as i32
+    } else {
+        0
+    }
+}
+
 /// Maps `winit::keyboard::Key` to Chromium/Windows `VK_*` virtual key code.
 #[must_use]
 pub fn winit_key_to_vk(key: &Key) -> i32 {
@@ -3629,6 +3926,7 @@ pub fn winit_key_to_vk(key: &Key) -> i32 {
             NamedKey::Alt => 0x12,
             NamedKey::Escape => 0x1B,
             NamedKey::Space => 0x20,
+            NamedKey::Super => 0x5B,
             NamedKey::PageUp => 0x21,
             NamedKey::PageDown => 0x22,
             NamedKey::End => 0x23,
@@ -3892,6 +4190,67 @@ fn is_fingerprinting_request(lower_url: &str) -> bool {
         "/beacon",
     ];
     PATTERNS.iter().any(|p| lower_url.contains(p))
+}
+
+wrap_download_image_callback! {
+    struct FaviconDownloadCallback {
+        shared: SharedState,
+        page_host: String,
+        tab_id: TabId,
+    }
+
+    impl DownloadImageCallback {
+        fn on_download_image_finished(
+            &self,
+            _image_url: Option<&CefString>,
+            http_status_code: i32,
+            image: Option<&mut Image>,
+        ) {
+            if !(200..300).contains(&http_status_code) {
+                return;
+            }
+            let Some(img) = image else {
+                return;
+            };
+            if img.is_empty() != 0 {
+                return;
+            }
+            let mut pw = 0i32;
+            let mut ph = 0i32;
+            let Some(bv) = img.as_bitmap(
+                1.0,
+                ColorType::RGBA_8888,
+                AlphaType::POSTMULTIPLIED,
+                Some(&mut pw),
+                Some(&mut ph),
+            ) else {
+                return;
+            };
+            if pw <= 0 || ph <= 0 {
+                return;
+            }
+            let size = bv.size();
+            let expected = (pw as usize)
+                .saturating_mul(ph as usize)
+                .saturating_mul(4);
+            if size < expected || expected == 0 {
+                return;
+            }
+            let mut buf = vec![0u8; size];
+            let read = bv.data(Some(&mut buf), 0);
+            if read < expected {
+                return;
+            }
+            buf.truncate(expected);
+            {
+                let mut guard = self.shared.inner.lock().unwrap();
+                guard
+                    .pending_favicon_bitmaps
+                    .push((self.page_host.clone(), pw as u32, ph as u32, buf));
+            }
+            self.shared.notify_if_active(self.tab_id);
+        }
+    }
 }
 
 fn resource_type_str(rt: ResourceType) -> &'static str {

@@ -65,16 +65,98 @@ impl FaviconCache {
         }
     }
 
-    /// Validates that `favicon_url` belongs to `host` (or a subdomain/parent) so cross-site
-    /// icons (like DuckDuckGo) can never leak onto unrelated bookmarks or tabs.
+    /// Normalizes a page host for favicon cache keying (lowercased, stripping leading `www.`).
+    #[must_use]
+    pub fn normalize_favicon_host(host: &str) -> String {
+        let lower = host.trim().to_ascii_lowercase();
+        lower.strip_prefix("www.").unwrap_or(&lower).to_owned()
+    }
+
+    /// Orders candidate favicon URLs from `on_favicon_urlchange`, preferring raster formats
+    /// (`.png`, `.ico`, `.webp`, `.jpg`, `.jpeg`) ahead of `.svg` or unknown extensions.
+    #[cfg_attr(not(feature = "cef"), allow(dead_code))]
+    #[must_use]
+    pub fn select_ordered_icon_urls(icon_urls: &[String]) -> Vec<String> {
+        let rank = |u: &str| -> u8 {
+            let path = u
+                .split(['?', '#'])
+                .next()
+                .unwrap_or(u)
+                .to_ascii_lowercase();
+            if path.ends_with(".png") {
+                0
+            } else if path.ends_with(".ico") {
+                1
+            } else if path.ends_with(".webp") {
+                2
+            } else if path.ends_with(".jpg") || path.ends_with(".jpeg") {
+                3
+            } else if path.ends_with(".svg") {
+                5
+            } else {
+                4
+            }
+        };
+        let mut out: Vec<String> = icon_urls
+            .iter()
+            .map(|s| s.trim())
+            .filter(|s| s.starts_with("http://") || s.starts_with("https://"))
+            .map(str::to_owned)
+            .collect();
+        out.sort_by_key(|u| rank(u));
+        out
+    }
+
+    /// Stores a decoded RGBA bitmap (e.g. from CEF `host.download_image`) keyed by the normalized
+    /// **page host** (never the icon's CDN host), persisting a `16×16` RGBA cache file on disk.
+    #[cfg_attr(not(feature = "cef"), allow(dead_code))]
+    pub fn store_rgba(
+        &mut self,
+        ctx: &Context,
+        page_host: &str,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) {
+        let norm_host = Self::normalize_favicon_host(page_host);
+        if norm_host.is_empty() || width == 0 || height == 0 {
+            return;
+        }
+        let expected = (width as usize)
+            .saturating_mul(height as usize)
+            .saturating_mul(4);
+        if rgba.len() < expected || expected == 0 {
+            return;
+        }
+        let rgba16 = if width == ICON_SIZE && height == ICON_SIZE {
+            rgba[..RGBA_BYTES].to_vec()
+        } else {
+            let Some(img) = image::RgbaImage::from_raw(width, height, rgba[..expected].to_vec())
+            else {
+                return;
+            };
+            image::imageops::resize(&img, ICON_SIZE, ICON_SIZE, FilterType::Triangle).into_raw()
+        };
+        let cache_path = self.dir.join(format!("{}.rgba", sanitize_host(&norm_host)));
+        let _ = std::fs::write(&cache_path, &rgba16);
+        let img = ColorImage::from_rgba_unmultiplied(
+            [ICON_SIZE as usize, ICON_SIZE as usize],
+            &rgba16,
+        );
+        let tex = ctx.load_texture(format!("fav_{norm_host}"), img, TextureOptions::LINEAR);
+        self.entries.insert(norm_host, FaviconEntry::Loaded(tex));
+    }
+
+    /// Validates that `favicon_url` belongs to `host` (or a subdomain/parent) so unrelated
+    /// cross-site icons never leak into HTTP fallback probing.
     #[must_use]
     pub fn is_valid_favicon_url(host: &str, favicon_url: &str) -> bool {
-        let norm_host = host.trim().to_ascii_lowercase();
+        let norm_host = Self::normalize_favicon_host(host);
         if norm_host.is_empty() {
             return false;
         }
         adblock_engine::extract_host(favicon_url).is_some_and(|fh| {
-            let fh = fh.to_ascii_lowercase();
+            let fh = Self::normalize_favicon_host(&fh);
             fh == norm_host
                 || fh.ends_with(&format!(".{norm_host}"))
                 || norm_host.ends_with(&format!(".{fh}"))
@@ -89,7 +171,7 @@ impl FaviconCache {
         host: &str,
         favicon_url: Option<&str>,
     ) -> Option<TextureHandle> {
-        let norm_host = host.trim().to_ascii_lowercase();
+        let norm_host = Self::normalize_favicon_host(host);
         if norm_host.is_empty() {
             return None;
         }

@@ -51,12 +51,13 @@ use egui_winit::winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, Eve
 use egui_winit::winit::keyboard::{Key, ModifiersState, NamedKey};
 #[cfg(feature = "cef")]
 use egui_winit::winit::event::Ime;
-#[cfg(feature = "cef")]
-use egui_winit::winit::platform::scancode::PhysicalKeyExtScancode;
 use egui_winit::winit::window::{CursorGrabMode, Fullscreen, Icon, Window, WindowAttributes, WindowId};
 
 #[cfg(feature = "cef")]
-use cef_host::{cef_modifiers, winit_key_to_vk, AppEvent, CefHost};
+use cef_host::{
+    cef_key_modifiers, cef_modifiers, is_pure_modifier_key, winit_key_to_vk,
+    winit_physical_key_to_x11_keycode, AppEvent, CefHost,
+};
 #[cfg(not(feature = "cef"))]
 #[derive(Clone, Debug)]
 enum AppEvent {
@@ -275,6 +276,9 @@ struct BrowserApp {
     webview_focused: bool,
     pointer_locked: bool,
     webview_cursor: CursorIcon,
+    #[cfg_attr(not(feature = "cef"), allow(dead_code))]
+    mouse_coalescer: MouseMoveCoalescer,
+    frame_stats: Option<FrameStats>,
     screenshot_out: Option<PathBuf>,
     screenshot_delay_ms: u64,
     screenshot_deadline: Option<Instant>,
@@ -513,14 +517,29 @@ impl BrowserApp {
 
         // Keep DMA-BUF zero-copy opt-in via SHIZU_DMABUF=1 until explicit Vulkan semaphore sync
         // is wired; default to artifact-free on_paint readback.
-        #[cfg(all(feature = "cef", target_os = "linux"))]
-        let (wgpu_cfg, dmabuf_enabled) = if std::env::var("SHIZU_DMABUF").as_deref() == Ok("1") {
-            dmabuf::try_create_dmabuf_wgpu_config()
-        } else {
-            (egui_wgpu::WgpuConfiguration::default(), false)
+        let (mut wgpu_cfg, dmabuf_enabled) = {
+            #[cfg(all(feature = "cef", target_os = "linux"))]
+            let res = if std::env::var("SHIZU_DMABUF").as_deref() == Ok("1") {
+                dmabuf::try_create_dmabuf_wgpu_config()
+            } else {
+                (egui_wgpu::WgpuConfiguration::default(), false)
+            };
+            #[cfg(not(all(feature = "cef", target_os = "linux")))]
+            let res = (egui_wgpu::WgpuConfiguration::default(), false);
+            res
         };
+        wgpu_cfg.surface.present_mode = match std::env::var("SHIZU_PRESENT_MODE")
+            .as_deref()
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
+            Ok("mailbox") => wgpu::PresentMode::Mailbox,
+            Ok("fifo") => wgpu::PresentMode::Fifo,
+            _ => wgpu::PresentMode::Fifo,
+        };
+        wgpu_cfg.surface.desired_maximum_frame_latency = Some(2);
         #[cfg(not(all(feature = "cef", target_os = "linux")))]
-        let (wgpu_cfg, _dmabuf_enabled) = (egui_wgpu::WgpuConfiguration::default(), false);
+        let _dmabuf_enabled = dmabuf_enabled;
 
         let painter = pollster::block_on(Painter::new(
             egui_ctx.clone(),
@@ -653,6 +672,12 @@ impl BrowserApp {
             webview_focused: false,
             pointer_locked: false,
             webview_cursor: CursorIcon::Default,
+            mouse_coalescer: MouseMoveCoalescer::default(),
+            frame_stats: if std::env::var("SHIZU_FRAME_STATS").as_deref() == Ok("1") {
+                Some(FrameStats::new())
+            } else {
+                None
+            },
             screenshot_out: cli.screenshot_out,
             screenshot_delay_ms: cli.screenshot_delay_ms,
             screenshot_deadline: None,
@@ -1057,6 +1082,10 @@ impl BrowserApp {
         let mut internal_navs = Vec::new();
         let mut popup_urls = Vec::new();
         if let Some(cef) = &self.cef_host {
+            for (page_host, w, h, rgba) in cef.take_favicon_bitmaps() {
+                self.favicons
+                    .store_rgba(&self.egui_ctx, &page_host, w, h, &rgba);
+            }
             popup_urls = cef.take_popups();
             webstore_installs = cef.take_webstore_installs();
             internal_navs = cef.take_internal_navs();
@@ -3604,7 +3633,7 @@ impl BrowserApp {
             }
         } else if let WindowEvent::MouseInput {
             state: ElementState::Pressed,
-            button: MouseButton::Right,
+            button: MouseButton::Right | MouseButton::Middle,
             ..
         } = event
         {
@@ -3642,10 +3671,13 @@ impl BrowserApp {
             let mods = cef_modifiers(self.modifiers, self.left_button_down);
 
             match event {
-                WindowEvent::CursorMoved { .. } if in_viewport => {
-                    cef.send_mouse_move(tab_id, vx, vy, mods);
+                WindowEvent::CursorMoved { .. } if in_viewport && !self.pointer_locked => {
+                    self.mouse_coalescer.record_move(vx, vy, mods);
                 }
                 WindowEvent::MouseInput { state, button, .. } if in_viewport => {
+                    if let Some((mx, my, mmods)) = self.mouse_coalescer.take_move() {
+                        cef.send_mouse_move(tab_id, mx, my, mmods);
+                    }
                     let btn = match button {
                         MouseButton::Left => cef::MouseButtonType::LEFT,
                         MouseButton::Middle => cef::MouseButtonType::MIDDLE,
@@ -3668,6 +3700,9 @@ impl BrowserApp {
                     cef.send_mouse_click(tab_id, vx, vy, btn, up, click_count, mods);
                 }
                 WindowEvent::MouseWheel { delta, .. } if in_viewport => {
+                    if let Some((mx, my, mmods)) = self.mouse_coalescer.take_move() {
+                        cef.send_mouse_move(tab_id, mx, my, mmods);
+                    }
                     let (dx, dy) = match delta {
                         MouseScrollDelta::LineDelta(x, y) => {
                             ((*x * 120.0).round() as i32, (*y * 120.0).round() as i32)
@@ -3707,6 +3742,7 @@ impl BrowserApp {
                         || (self.webview_focused
                             && !self.command_palette.open
                             && !self.find_bar.open
+                            && self.anim.bookmark_folder_dialog.is_none()
                             && !self.egui_ctx.memory(|m| {
                                 m.has_focus(Id::unique("compact_url_pill"))
                             })) =>
@@ -3731,13 +3767,23 @@ impl BrowserApp {
                         return;
                     }
                     let vk = winit_key_to_vk(&key_ev.logical_key);
-                    let native_code = key_ev.physical_key.to_scancode().unwrap_or(0) as i32;
-                    let ch = key_ev
-                        .text
-                        .as_ref()
-                        .and_then(|s| s.chars().next())
-                        .filter(|c| !c.is_control() || *c == '\r' || *c == '\n');
-                    cef.send_key_event(tab_id, pressed, vk, native_code, ch, mods);
+                    let native_code = winit_physical_key_to_x11_keycode(&key_ev.physical_key);
+                    let key_mods = cef_key_modifiers(
+                        self.modifiers,
+                        self.left_button_down,
+                        &key_ev.physical_key,
+                        pressed,
+                    );
+                    let ch = if is_pure_modifier_key(&key_ev.logical_key, &key_ev.physical_key) {
+                        None
+                    } else {
+                        key_ev
+                            .text
+                            .as_ref()
+                            .and_then(|s| s.chars().next())
+                            .filter(|c| !c.is_control() || *c == '\r' || *c == '\n')
+                    };
+                    cef.send_key_event(tab_id, pressed, vk, native_code, ch, key_mods);
                 }
                 WindowEvent::Ime(ime_ev) if self.webview_focused => match ime_ev {
                     Ime::Preedit(text, cursor) => {
@@ -3903,9 +3949,7 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
         #[cfg(feature = "cef")]
         if self.pointer_locked && self.webview_focused {
             if let DeviceEvent::MouseMotion { delta: (dx, dy) } = event {
-                if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id()) {
-                    cef.send_pointer_lock_motion(tab_id, dx, dy);
-                }
+                self.mouse_coalescer.record_locked_delta(dx, dy);
             }
         }
         #[cfg(not(feature = "cef"))]
@@ -3979,7 +4023,23 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
                 }
                 needs_redraw = true;
             }
+            WindowEvent::Focused(false) => {
+                if self.pointer_locked {
+                    self.release_pointer_lock(true);
+                }
+            }
             WindowEvent::RedrawRequested => {
+                let frame_start = self.frame_stats.as_ref().map(|_| Instant::now());
+                #[cfg(feature = "cef")]
+                if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id()) {
+                    if self.pointer_locked {
+                        if let Some((dx, dy)) = self.mouse_coalescer.take_locked_delta() {
+                            cef.send_pointer_lock_motion(tab_id, dx, dy);
+                        }
+                    } else if let Some((mx, my, mmods)) = self.mouse_coalescer.take_move() {
+                        cef.send_mouse_move(tab_id, mx, my, mmods);
+                    }
+                }
                 self.drain_bg_tasks();
                 self.poll_cef_updates();
                 self.favicons.drain_pending(&self.egui_ctx);
@@ -4272,11 +4332,26 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
                     }
                 }
 
-                egui_state.handle_platform_output(&window, full_output.platform_output);
+                let mut platform_output = full_output.platform_output;
+                // Keep the cursor hidden during pointer lock so egui_winit never re-shows it
+                // on Wayland/Hyprland by applying a non-None cursor icon every frame.
+                platform_output.cursor_icon =
+                    effective_cursor_icon(self.pointer_locked, platform_output.cursor_icon);
+                if self.pointer_locked {
+                    self.egui_ctx.set_cursor_icon(CursorIcon::None);
+                    window.set_cursor_visible(false);
+                }
+                egui_state.handle_platform_output(&window, platform_output);
 
+                let tess_start = self.frame_stats.as_ref().map(|_| Instant::now());
                 let clipped = self
                     .egui_ctx
                     .tessellate(full_output.shapes, full_output.pixels_per_point);
+                if let (Some(stats), Some(fs), Some(ts)) =
+                    (&mut self.frame_stats, frame_start, tess_start)
+                {
+                    stats.record_frame(fs.elapsed(), ts.elapsed());
+                }
                 let mut textures_delta = full_output.textures_delta;
                 let clear = Palette::for_ctx(&self.egui_ctx, &self.config).clear_rgba;
 
@@ -4667,6 +4742,91 @@ pub(crate) fn copy_text_reliable(ctx: &egui::Context, text: &str) {
                 let _ = child.wait();
             }
         });
+    }
+}
+
+/// Coalesces high-polling-rate mouse moves and pointer-lock deltas per frame so
+/// CEF's UI/IPC thread isn't flooded by 500–1000 Hz micro-events.
+#[cfg_attr(not(feature = "cef"), allow(dead_code))]
+#[derive(Default, Debug)]
+pub(crate) struct MouseMoveCoalescer {
+    pending_move: Option<(i32, i32, u32)>,
+    pending_locked_delta: (f64, f64),
+}
+
+#[cfg_attr(not(feature = "cef"), allow(dead_code))]
+impl MouseMoveCoalescer {
+    pub(crate) fn record_move(&mut self, x: i32, y: i32, mods: u32) {
+        self.pending_move = Some((x, y, mods));
+    }
+
+    pub(crate) fn take_move(&mut self) -> Option<(i32, i32, u32)> {
+        self.pending_move.take()
+    }
+
+    pub(crate) fn record_locked_delta(&mut self, dx: f64, dy: f64) {
+        self.pending_locked_delta.0 += dx;
+        self.pending_locked_delta.1 += dy;
+    }
+
+    pub(crate) fn take_locked_delta(&mut self) -> Option<(f64, f64)> {
+        let (dx, dy) = self.pending_locked_delta;
+        if dx == 0.0 && dy == 0.0 {
+            return None;
+        }
+        self.pending_locked_delta = (0.0, 0.0);
+        Some((dx, dy))
+    }
+}
+
+/// Suppresses cursor icon updates while pointer lock is active so Wayland/Hyprland
+/// never pops the cursor back into view.
+#[must_use]
+pub(crate) fn effective_cursor_icon(pointer_locked: bool, requested: CursorIcon) -> CursorIcon {
+    if pointer_locked {
+        CursorIcon::None
+    } else {
+        requested
+    }
+}
+
+/// Opt-in (`SHIZU_FRAME_STATS=1`) rolling 120-frame timing telemetry.
+struct FrameStats {
+    frame_ms: Vec<f32>,
+    tess_ms: Vec<f32>,
+    last_print: Instant,
+}
+
+impl FrameStats {
+    fn new() -> Self {
+        Self {
+            frame_ms: Vec::with_capacity(120),
+            tess_ms: Vec::with_capacity(120),
+            last_print: Instant::now(),
+        }
+    }
+
+    fn record_frame(&mut self, total: Duration, tess: Duration) {
+        if self.frame_ms.len() >= 120 {
+            self.frame_ms.remove(0);
+            self.tess_ms.remove(0);
+        }
+        self.frame_ms.push(total.as_secs_f32() * 1000.0);
+        self.tess_ms.push(tess.as_secs_f32() * 1000.0);
+        if self.last_print.elapsed() >= Duration::from_secs(1) && !self.frame_ms.is_empty() {
+            let mut sorted = self.frame_ms.clone();
+            sorted.sort_by(|a, b| a.total_cmp(b));
+            let n = sorted.len();
+            let avg = sorted.iter().sum::<f32>() / n as f32;
+            let p95 = sorted[((n - 1) * 95) / 100];
+            let p99 = sorted[((n - 1) * 99) / 100];
+            let max = sorted[n - 1];
+            let tess_avg = self.tess_ms.iter().sum::<f32>() / n as f32;
+            eprintln!(
+                "[shizu-stats] n={n} frame_ms(avg={avg:.2} p95={p95:.2} p99={p99:.2} max={max:.2}) tess_avg={tess_avg:.2}"
+            );
+            self.last_print = Instant::now();
+        }
     }
 }
 
