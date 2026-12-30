@@ -1125,3 +1125,45 @@ fn animation_progress_clamps_and_settles_to_idle() {
     assert_eq!(idle, 0.0);
     assert!(!idle_active);
 }
+
+#[test]
+fn per_site_shields_serde_overrides_and_forget_on_close() {
+    use crate::config::{SiteShields, TrackerBlockMode, UiConfig};
+    use crate::should_forget_host_on_close;
+    use core::BrowserState;
+
+    let mut cfg = UiConfig::default();
+    assert_eq!(cfg.shields_for_host("example.com"), SiteShields::default());
+
+    let custom = SiteShields {
+        enabled: true,
+        trackers_mode: TrackerBlockMode::Aggressive,
+        block_scripts: true,
+        block_fingerprinting: true,
+        block_third_party_cookies: true,
+        forget_on_close: true,
+    };
+    cfg.set_shields_for_host("Example.COM", custom.clone());
+    assert_eq!(cfg.shields_for_host("example.com"), custom);
+
+    // Round-trip through JSON.
+    let json = serde_json::to_string(&cfg).expect("serialize UiConfig with site_shields");
+    let back: UiConfig = serde_json::from_str(&json).expect("deserialize UiConfig");
+    assert_eq!(back.shields_for_host("example.com"), custom);
+
+    // Returning to default prunes the override entry.
+    cfg.set_shields_for_host("example.com", SiteShields::default());
+    assert!(cfg.site_shields.is_empty());
+
+    // Forget-on-close triggers only when no remaining open tab matches that host.
+    let mut state = BrowserState::new("Work");
+    let ws = state.active_workspace_id();
+    let t1 = state.open_tab(ws, "A", "https://example.com/1", true).unwrap();
+    let t2 = state.open_tab(ws, "B", "https://example.com/2", false).unwrap();
+    assert!(!should_forget_host_on_close(&state, "example.com", true));
+    state.close_tab(t1);
+    assert!(!should_forget_host_on_close(&state, "example.com", true));
+    state.close_tab(t2);
+    assert!(should_forget_host_on_close(&state, "example.com", true));
+    assert!(!should_forget_host_on_close(&state, "example.com", false));
+}

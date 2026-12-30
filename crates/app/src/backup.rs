@@ -62,6 +62,7 @@ mod tests {
                 url: "https://rust-lang.org".to_owned(),
                 pinned_to_bar: false,
                 icon_only: false,
+                folder: None,
             }],
             session: None,
             credentials: vec![SavedCredential {

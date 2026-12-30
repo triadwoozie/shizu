@@ -378,26 +378,38 @@ pub fn show_url_bar(
     }
 
     // Shield icon (quiet monochrome by default; gentle tint on hover)
+    let site_shields = active_host
+        .as_deref()
+        .map(|h| config.shields_for_host(h))
+        .unwrap_or_default();
     let site_blocking = adblock.is_enabled()
+        && site_shields.enabled
         && active_host
             .as_deref()
             .is_none_or(|h| !adblock.is_allowlisted(h));
     let shield_hovered = shield_resp.hovered();
-    let shield_hover_t =
-        ui.ctx()
-            .animate_bool_with_time(Id::unique("url_shield_hover"), shield_hovered, 0.10);
+    let shield_hover_t = ui.ctx().animate_bool_with_time(
+        Id::unique("url_shield_hover"),
+        shield_hovered || anim.shields_popover_open,
+        0.10,
+    );
     if shield_hover_t > 0.01 {
+        let bg = if anim.shields_popover_open {
+            p.surface_active
+        } else {
+            lerp_color(Color32::TRANSPARENT, p.surface_hover, shield_hover_t)
+        };
         ui.painter().rect_filled(
             shield_rect,
             CornerRadius::same(CHROME_RADIUS),
-            lerp_color(Color32::TRANSPARENT, p.surface_hover, shield_hover_t),
+            bg,
         );
     }
 
     let shield_col = if site_blocking {
         lerp_color(
             p.text_secondary,
-            Color32::from_rgba_unmultiplied(p.accent.r(), p.accent.g(), p.accent.b(), 210),
+            Color32::from_rgba_unmultiplied(p.accent.r(), p.accent.g(), p.accent.b(), 220),
             shield_hover_t,
         )
     } else {
@@ -411,13 +423,33 @@ pub fn show_url_bar(
     icons::paint_sized(ui.painter(), shield_rect.center(), shield_kind, 15.0, shield_col);
 
     let blocked_count = active_tab.map_or(0, |t| t.blocked_count);
+    if site_blocking && blocked_count > 0 {
+        let badge_txt = if blocked_count > 99 {
+            "99+".to_owned()
+        } else {
+            blocked_count.to_string()
+        };
+        let badge_pos = pos2(shield_rect.right() - 4.0, shield_rect.top() + 4.0);
+        ui.painter().circle_filled(badge_pos, 5.5, p.accent);
+        ui.painter().text(
+            badge_pos,
+            Align2::CENTER_CENTER,
+            badge_txt,
+            FontId::proportional(7.5),
+            Color32::BLACK,
+        );
+    }
     let shield_tip = if site_blocking {
-        format!("BLOCKING ON · {blocked_count} blocked")
+        format!("Shields UP · {blocked_count} blocked")
     } else {
-        "ALLOWLISTED".to_owned()
+        "Shields DOWN (Allowlisted)".to_owned()
     };
     if shield_resp.on_hover_text(shield_tip).clicked() {
-        actions.push(UiAction::ToggleSiteBlocking);
+        anim.shields_popover_open = !anim.shields_popover_open;
+        anim.shields_popover_anchor = Some(shield_rect);
+        if anim.shields_popover_open {
+            anim.site_info_open = false;
+        }
     }
 
     // Compact zoom pill (magnifying glass + %) inside the omnibox with two-stage fade.
@@ -707,6 +739,38 @@ pub fn show_url_bar(
             adblock,
             p,
             &mut anim.site_info_open,
+            actions,
+        );
+    }
+
+    let shields_anim_id = Id::unique("shields_popover_anim");
+    let now_s = ui.ctx().input(|i| i.time);
+    let (prev_s_t, prev_s_time) = ui
+        .ctx()
+        .data(|d| d.get_temp::<(f32, f64)>(shields_anim_id).unwrap_or((0.0, 0.0)));
+    let dt_s = if prev_s_time > 0.0 {
+        (now_s - prev_s_time).clamp(0.0, 0.05) as f32
+    } else {
+        0.016
+    };
+    let target_s = if anim.shields_popover_open { 1.0 } else { 0.0 };
+    let (shields_t, shields_still_anim) =
+        crate::ui::step_anim_progress(prev_s_t, target_s, dt_s, 0.12);
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(shields_anim_id, (shields_t, now_s)));
+    if shields_still_anim {
+        ui.ctx().request_repaint();
+    }
+    if anim.shields_popover_open {
+        show_shields_popover(
+            ui.ctx(),
+            anim.shields_popover_anchor.unwrap_or(shield_rect),
+            state,
+            config,
+            adblock,
+            p,
+            shields_t.max(0.05),
+            &mut anim.shields_popover_open,
             actions,
         );
     }
@@ -1753,5 +1817,321 @@ fn show_bookmark_folder_dialog(
         anim.bookmark_folder_dialog = None;
     } else {
         anim.bookmark_folder_dialog = Some((target, draft, is_rename));
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn show_shields_popover(
+    ctx: &egui::Context,
+    anchor: Rect,
+    state: &BrowserState,
+    config: &UiConfig,
+    adblock: &AdblockEngine,
+    p: &Palette,
+    open_t: f32,
+    open: &mut bool,
+    actions: &mut Vec<UiAction>,
+) {
+    if ctx.input(|i| i.key_pressed(Key::Escape)) {
+        *open = false;
+        return;
+    }
+
+    let active_tab = state.active_tab_id().and_then(|id| state.tab(id));
+    let url = active_tab.map_or("", |t| t.url.as_str());
+    let host = extract_host(url).unwrap_or_default();
+    let blocked_count = active_tab.map_or(0, |t| t.blocked_count);
+    let mut shields = if host.is_empty() {
+        crate::config::SiteShields::default()
+    } else {
+        config.shields_for_host(&host)
+    };
+    let effective_up = adblock.is_enabled() && shields.enabled;
+
+    let eased = crate::ui::ease_out_cubic(open_t);
+    let slide_y = -4.0 * (1.0 - eased);
+    let alpha_u8 = (eased * 255.0).round() as u8;
+    let fade = |c: Color32| {
+        Color32::from_rgba_unmultiplied(
+            c.r(),
+            c.g(),
+            c.b(),
+            ((c.a() as u32 * alpha_u8 as u32) / 255) as u8,
+        )
+    };
+
+    let width = 300.0;
+    let bounds = ctx.content_rect();
+    let pos = pos2(
+        (anchor.right() - width)
+            .clamp(bounds.left() + 8.0, (bounds.right() - width - 8.0).max(bounds.left() + 8.0)),
+        (anchor.bottom() + 6.0 + slide_y).round(),
+    );
+
+    let area_resp = Area::new(Id::unique("brave_shields_popover"))
+        .order(Order::Foreground)
+        .fixed_pos(pos)
+        .show(ctx, |ui| {
+            let shadow = egui::epaint::Shadow {
+                offset: [0, 8],
+                blur: 20,
+                spread: 0,
+                color: Color32::from_black_alpha((80.0 * eased).round() as u8),
+            };
+            Frame::new()
+                .fill(fade(p.popover_bg))
+                .stroke(Stroke::new(1.0, fade(p.border_contrast)))
+                .corner_radius(CornerRadius::same(MODAL_RADIUS.max(8)))
+                .shadow(shadow)
+                .inner_margin(Margin::same(14))
+                .show(ui, |ui| {
+                    ui.set_width(width - 28.0);
+                    ui.spacing_mut().item_spacing.y = 8.0;
+
+                    // Header: Shield icon + active host + main toggle switch
+                    ui.horizontal(|ui| {
+                        let ic_col = fade(if effective_up { p.accent } else { p.text_discarded });
+                        let (ic_r, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+                        icons::paint_sized(
+                            ui.painter(),
+                            ic_r.center(),
+                            if effective_up { IconKind::Shield } else { IconKind::ShieldOff },
+                            18.0,
+                            ic_col,
+                        );
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 1.0;
+                            ui.label(
+                                RichText::new(if host.is_empty() { "Internal page" } else { &host })
+                                    .strong()
+                                    .size(13.5)
+                                    .color(fade(p.text_primary)),
+                            );
+                            ui.label(
+                                RichText::new(if effective_up {
+                                    "Shields UP for this site"
+                                } else {
+                                    "Shields DOWN for this site"
+                                })
+                                .size(11.0)
+                                .color(fade(p.text_secondary)),
+                            );
+                        });
+                        if !host.is_empty() {
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                let label = if shields.enabled { "ON" } else { "OFF" };
+                                let btn = egui::Button::new(
+                                    RichText::new(label)
+                                        .size(11.0)
+                                        .strong()
+                                        .color(fade(if shields.enabled { Color32::BLACK } else { p.text_secondary })),
+                                )
+                                .fill(fade(if shields.enabled { p.accent } else { p.surface_elevated }))
+                                .corner_radius(CornerRadius::same(10))
+                                .min_size(Vec2::new(42.0, 22.0));
+                                if ui.add(btn).clicked() {
+                                    shields.enabled = !shields.enabled;
+                                    actions.push(UiAction::UpdateSiteShields {
+                                        host: host.clone(),
+                                        shields: shields.clone(),
+                                        reload: true,
+                                    });
+                                }
+                            });
+                        }
+                    });
+
+                    // Counter row
+                    Frame::new()
+                        .fill(fade(p.surface_elevated))
+                        .corner_radius(CornerRadius::same(CHROME_RADIUS.max(6)))
+                        .inner_margin(Margin::symmetric(10, 8))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(blocked_count.to_string())
+                                        .strong()
+                                        .size(18.0)
+                                        .color(fade(if effective_up { p.accent } else { p.text_discarded })),
+                                );
+                                ui.add_space(4.0);
+                                ui.label(
+                                    RichText::new("trackers, ads, and more blocked")
+                                        .size(11.5)
+                                        .color(fade(p.text_secondary)),
+                                );
+                            });
+                        });
+
+                    // Collapsible Advanced Controls
+                    let adv_header = ui.horizontal(|ui| {
+                        let arrow = if config.shields_advanced_expanded { "v" } else { ">" };
+                        let r = ui.add(
+                            egui::Button::new(
+                                RichText::new(format!("{arrow}  Advanced controls"))
+                                    .size(11.5)
+                                    .color(fade(p.text_secondary)),
+                            )
+                            .frame(false),
+                        );
+                        if r.clicked() {
+                            actions.push(UiAction::ToggleShieldsAdvanced);
+                        }
+                    });
+                    let _ = adv_header;
+
+                    if config.shields_advanced_expanded && !host.is_empty() {
+                        // 1. Block trackers & ads mode selector
+                        ui.label(
+                            RichText::new("Block trackers & ads")
+                                .size(11.0)
+                                .color(fade(p.text_secondary)),
+                        );
+                        ui.horizontal(|ui| {
+                            for mode in [
+                                crate::config::TrackerBlockMode::Standard,
+                                crate::config::TrackerBlockMode::Aggressive,
+                                crate::config::TrackerBlockMode::Allow,
+                            ] {
+                                let selected = shields.trackers_mode == mode;
+                                let btn = egui::Button::new(
+                                    RichText::new(mode.label())
+                                        .size(11.0)
+                                        .color(fade(if selected { Color32::BLACK } else { p.text_primary })),
+                                )
+                                .fill(fade(if selected { p.accent } else { p.surface_elevated }))
+                                .corner_radius(CornerRadius::same(CHROME_RADIUS))
+                                .min_size(Vec2::new(76.0, 22.0));
+                                if ui.add(btn).clicked() && !selected {
+                                    shields.trackers_mode = mode;
+                                    actions.push(UiAction::UpdateSiteShields {
+                                        host: host.clone(),
+                                        shields: shields.clone(),
+                                        reload: true,
+                                    });
+                                }
+                            }
+                        });
+
+                        let mut toggle_row = |label: &str, val: bool, tip: &str| -> bool {
+                            let mut clicked = false;
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(label)
+                                        .size(11.5)
+                                        .color(fade(p.text_primary)),
+                                )
+                                .on_hover_text(tip);
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    let btn = egui::Button::new(
+                                        RichText::new(if val { "ON" } else { "OFF" })
+                                            .size(10.5)
+                                            .color(fade(if val { Color32::BLACK } else { p.text_secondary })),
+                                    )
+                                    .fill(fade(if val { p.accent } else { p.surface_elevated }))
+                                    .corner_radius(CornerRadius::same(8))
+                                    .min_size(Vec2::new(38.0, 20.0));
+                                    if ui.add(btn).clicked() {
+                                        clicked = true;
+                                    }
+                                });
+                            });
+                            clicked
+                        };
+
+                        if toggle_row(
+                            "Block scripts",
+                            shields.block_scripts,
+                            "Blocks JavaScript files for this site and reloads",
+                        ) {
+                            shields.block_scripts = !shields.block_scripts;
+                            actions.push(UiAction::UpdateSiteShields {
+                                host: host.clone(),
+                                shields: shields.clone(),
+                                reload: true,
+                            });
+                        }
+
+                        if toggle_row(
+                            "Block fingerprinting",
+                            shields.block_fingerprinting,
+                            "Request-level telemetry/fingerprint blocking (Blink canvas noise is not exposed in CEF 158)",
+                        ) {
+                            shields.block_fingerprinting = !shields.block_fingerprinting;
+                            actions.push(UiAction::UpdateSiteShields {
+                                host: host.clone(),
+                                shields: shields.clone(),
+                                reload: true,
+                            });
+                        }
+
+                        if toggle_row(
+                            "Block third-party cookies",
+                            shields.block_third_party_cookies,
+                            "Strips Cookie headers on cross-site subresource requests",
+                        ) {
+                            shields.block_third_party_cookies = !shields.block_third_party_cookies;
+                            actions.push(UiAction::UpdateSiteShields {
+                                host: host.clone(),
+                                shields: shields.clone(),
+                                reload: true,
+                            });
+                        }
+
+                        if toggle_row(
+                            "Forget me when I close this site",
+                            shields.forget_on_close,
+                            "Deletes this site's cookies when its last tab closes",
+                        ) {
+                            shields.forget_on_close = !shields.forget_on_close;
+                            actions.push(UiAction::UpdateSiteShields {
+                                host: host.clone(),
+                                shields: shields.clone(),
+                                reload: false,
+                            });
+                        }
+                    }
+
+                    ui.separator();
+
+                    // Footer pill actions
+                    ui.horizontal(|ui| {
+                        let pill_w = (ui.available_width() - 8.0) * 0.5;
+                        let filters_btn = egui::Button::new(
+                            RichText::new("Filter lists").size(11.5).color(fade(p.text_primary)),
+                        )
+                        .fill(fade(p.surface_elevated))
+                        .stroke(Stroke::new(1.0, fade(p.border)))
+                        .corner_radius(CornerRadius::same(12))
+                        .min_size(Vec2::new(pill_w, 26.0));
+                        if ui.add(filters_btn).clicked() {
+                            actions.push(UiAction::OpenInternal {
+                                url: "browser://settings",
+                                title: "Settings",
+                            });
+                            *open = false;
+                        }
+                        let global_btn = egui::Button::new(
+                            RichText::new("Global settings").size(11.5).color(fade(p.text_primary)),
+                        )
+                        .fill(fade(p.surface_elevated))
+                        .stroke(Stroke::new(1.0, fade(p.border)))
+                        .corner_radius(CornerRadius::same(12))
+                        .min_size(Vec2::new(pill_w, 26.0));
+                        if ui.add(global_btn).clicked() {
+                            actions.push(UiAction::OpenInternal {
+                                url: "browser://settings",
+                                title: "Settings",
+                            });
+                            *open = false;
+                        }
+                    });
+                });
+        });
+
+    let guard_id = Id::unique("guard_brave_shields_popover");
+    if crate::ui::should_dismiss_outside_click(ctx, guard_id, true, area_resp.response.rect, Some(anchor)) {
+        *open = false;
     }
 }

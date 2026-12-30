@@ -1183,6 +1183,71 @@ pub fn host_cpu_info() -> (String, usize, &'static str) {
     (model, cores, tier)
 }
 
+/// Per-site tracker/ad blocking mode used by the Brave Shields-style popover.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrackerBlockMode {
+    Allow,
+    #[default]
+    Standard,
+    Aggressive,
+}
+
+impl TrackerBlockMode {
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Allow => "Allow",
+            Self::Standard => "Standard",
+            Self::Aggressive => "Aggressive",
+        }
+    }
+}
+
+/// Per-origin Shields overrides persisted inside `settings.json`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SiteShields {
+    #[serde(default = "default_true_shield")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub trackers_mode: TrackerBlockMode,
+    #[serde(default)]
+    pub block_scripts: bool,
+    /// Enforces request-level fingerprinting/beacon blocking (full Blink canvas/audio noise
+    /// is not exposed by CEF 158's Alloy API).
+    #[serde(default)]
+    pub block_fingerprinting: bool,
+    #[serde(default)]
+    pub block_third_party_cookies: bool,
+    #[serde(default)]
+    pub forget_on_close: bool,
+}
+
+const fn default_true_shield() -> bool {
+    true
+}
+
+impl Default for SiteShields {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            trackers_mode: TrackerBlockMode::Standard,
+            block_scripts: false,
+            block_fingerprinting: false,
+            block_third_party_cookies: false,
+            forget_on_close: false,
+        }
+    }
+}
+
+impl SiteShields {
+    /// Returns `true` when every field matches the default configuration.
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// Persisted UI & browser settings (`settings.json`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -1254,6 +1319,10 @@ pub struct UiConfig {
     pub pinned_extensions: Vec<String>,
     pub disabled_extensions: Vec<String>,
     pub site_permissions: HashMap<String, HashMap<String, PermissionDecision>>,
+    #[serde(default)]
+    pub site_shields: HashMap<String, SiteShields>,
+    #[serde(default)]
+    pub shields_advanced_expanded: bool,
     pub site_zoom: HashMap<String, i32>,
     #[serde(default)]
     pub custom_adblock_rules: Vec<String>,
@@ -1329,6 +1398,8 @@ impl Default for UiConfig {
             pinned_extensions: Vec::new(),
             disabled_extensions: Vec::new(),
             site_permissions: HashMap::new(),
+            site_shields: HashMap::new(),
+            shields_advanced_expanded: false,
             site_zoom: HashMap::new(),
             custom_adblock_rules: Vec::new(),
             adblock_extra_lists: Vec::new(),
@@ -1339,6 +1410,25 @@ impl Default for UiConfig {
 }
 
 impl UiConfig {
+    /// Returns the effective Shields settings for `host`, falling back to defaults.
+    #[must_use]
+    pub fn shields_for_host(&self, host: &str) -> SiteShields {
+        let key = host.trim().to_ascii_lowercase();
+        self.site_shields.get(&key).cloned().unwrap_or_default()
+    }
+
+    /// Updates per-host Shields overrides, pruning entries that return to defaults.
+    pub fn set_shields_for_host(&mut self, host: &str, shields: SiteShields) {
+        let key = host.trim().to_ascii_lowercase();
+        if key.is_empty() {
+            return;
+        }
+        if shields.is_default() {
+            self.site_shields.remove(&key);
+        } else {
+            self.site_shields.insert(key, shields);
+        }
+    }
     /// Clamps appearance customization fields into safe display bounds.
     #[allow(dead_code)]
     pub fn clamp_appearance(&mut self) {

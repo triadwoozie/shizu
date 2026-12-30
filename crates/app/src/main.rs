@@ -1487,6 +1487,10 @@ impl BrowserApp {
                     self.activate_cef_for_current_tab();
                 }
                 UiAction::CloseTab(tab_id) => {
+                    let closing_host = self
+                        .state
+                        .tab(tab_id)
+                        .and_then(|t| extract_host(&t.url));
                     if let Some(tab) = self.state.tab(tab_id) {
                         if !tab.url.is_empty() {
                             self.recently_closed.push((
@@ -1501,12 +1505,47 @@ impl BrowserApp {
                         cef.discard_tab(tab_id);
                     }
                     self.state.close_tab(tab_id);
+                    if let Some(host) = closing_host {
+                        let forget = self.config.shields_for_host(&host).forget_on_close;
+                        if should_forget_host_on_close(&self.state, &host, forget) {
+                            #[cfg(feature = "cef")]
+                            if let Some(cef) = &self.cef_host {
+                                cef.clear_site_cookies(&host);
+                            }
+                        }
+                    }
                     if self.state.tabs().next().is_none() {
                         self.should_exit = true;
                         return true;
                     }
                     self.sync_url_draft();
                     self.activate_cef_for_current_tab();
+                }
+                UiAction::UpdateSiteShields {
+                    host,
+                    shields,
+                    reload,
+                } => {
+                    let allowlist = !shields.enabled
+                        || shields.trackers_mode == config::TrackerBlockMode::Allow;
+                    self.adblock.set_allowlisted(&host, allowlist);
+                    self.config.set_shields_for_host(&host, shields);
+                    save_settings(&self.config);
+                    #[cfg(feature = "cef")]
+                    if let Some(cef) = &self.cef_host {
+                        cef.update_settings_snapshot(&self.config);
+                        if reload {
+                            if let Some(tab_id) = self.state.active_tab_id() {
+                                cef.reload_ignore_cache(tab_id);
+                            }
+                        }
+                    }
+                    #[cfg(not(feature = "cef"))]
+                    let _ = reload;
+                }
+                UiAction::ToggleShieldsAdvanced => {
+                    self.config.shields_advanced_expanded = !self.config.shields_advanced_expanded;
+                    save_settings(&self.config);
                 }
                 UiAction::ToggleSiteBlocking => {
                     let host = self
@@ -4584,6 +4623,21 @@ pub(crate) fn copy_text_reliable(ctx: &egui::Context, text: &str) {
             }
         });
     }
+}
+
+pub(crate) fn should_forget_host_on_close(
+    state: &BrowserState,
+    host: &str,
+    forget_enabled: bool,
+) -> bool {
+    if !forget_enabled || host.trim().is_empty() {
+        return false;
+    }
+    let needle = host.trim().to_ascii_lowercase();
+    !state.tabs().any(|t| {
+        extract_host(&t.url)
+            .is_some_and(|h| h.eq_ignore_ascii_case(&needle))
+    })
 }
 
 fn main() {
