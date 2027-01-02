@@ -52,11 +52,16 @@ pub fn show_sidebar(
     } else {
         (config.sidebar_width_px as f32).clamp(metrics.sidebar_expanded_min_width, 420.0)
     };
-    let width = ui.ctx().animate_value_with_time(
-        Id::unique("sidebar_width_anim"),
-        target_width,
-        0.14,
-    );
+    let is_resizing = ui.ctx().data(|d| d.get_temp::<bool>(Id::unique("sidebar_drag_resizing")).unwrap_or(false));
+    let width = if is_resizing {
+        target_width
+    } else {
+        ui.ctx().animate_value_with_time(
+            Id::unique("sidebar_width_anim"),
+            target_width,
+            0.14,
+        )
+    };
     let is_collapsed_visual = width < (metrics.sidebar_collapsed_width + SIDEBAR_EXPANDED_WIDTH) * 0.5;
 
     let frame = Frame::new()
@@ -144,9 +149,13 @@ pub fn show_sidebar(
             );
         }
         if h_resp.dragged() {
+            ui.ctx().data_mut(|d| d.insert_temp(Id::unique("sidebar_drag_resizing"), true));
             let delta_x = h_resp.drag_delta().x;
             let next_w = (target_width + delta_x).clamp(160.0, 420.0).round() as u16;
             actions.push(UiAction::SetSidebarWidth(next_w));
+        } else if h_resp.drag_stopped() {
+            ui.ctx().data_mut(|d| d.insert_temp(Id::unique("sidebar_drag_resizing"), false));
+            actions.push(UiAction::SetSidebarWidth(target_width.round() as u16));
         }
     }
 
@@ -840,9 +849,13 @@ pub fn show_vertical_tab_rail(
             );
         }
         if h_resp.dragged() {
+            ui.ctx().data_mut(|d| d.insert_temp(Id::unique("sidebar_drag_resizing"), true));
             let delta_x = h_resp.drag_delta().x;
             let next_w = (target_width + delta_x).clamp(160.0, 420.0).round() as u16;
             actions.push(UiAction::SetSidebarWidth(next_w));
+        } else if h_resp.drag_stopped() {
+            ui.ctx().data_mut(|d| d.insert_temp(Id::unique("sidebar_drag_resizing"), false));
+            actions.push(UiAction::SetSidebarWidth(target_width.round() as u16));
         }
     }
 

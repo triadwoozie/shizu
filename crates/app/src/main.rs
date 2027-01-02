@@ -1421,8 +1421,14 @@ impl BrowserApp {
                 }
                 UiAction::SetSidebarWidth(w) => {
                     let clamped = w.clamp(160, 420);
+                    let resizing = self
+                        .egui_ctx
+                        .data(|d| d.get_temp::<bool>(Id::unique("sidebar_drag_resizing")).unwrap_or(false));
                     if self.config.sidebar_width_px != clamped {
                         self.config.sidebar_width_px = clamped;
+                    }
+                    // Avoid synchronous SSD writes on every pixel during drag resize.
+                    if !resizing {
                         save_settings(&self.config);
                     }
                 }
@@ -4457,15 +4463,19 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
                     let h = (bottom_px - top_px).max(1.0) as u32;
                     let now = Instant::now();
                     let sidebar_anim = self.anim.prune_and_is_active(now);
-                    let pin_active = sidebar_anim || self.cef_resize.has_pending();
-                    self.egui_ctx.data_mut(|d| {
-                        d.insert_temp(Id::unique("viewport_resize_pin"), pin_active);
-                    });
+                    let is_resizing = self
+                        .egui_ctx
+                        .data(|d| d.get_temp::<bool>(Id::unique("sidebar_drag_resizing")).unwrap_or(false));
+                    let debounce = if is_resizing {
+                        Duration::from_millis(16)
+                    } else {
+                        Duration::from_millis(45)
+                    };
                     if let Some((rw, rh, rscale)) = self.cef_resize.poll(
                         (w, h, scale),
-                        sidebar_anim,
+                        sidebar_anim && !is_resizing,
                         now,
-                        Duration::from_millis(90),
+                        debounce,
                     ) {
                         cef.resize(rw, rh, rscale);
                     }

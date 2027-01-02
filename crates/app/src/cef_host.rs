@@ -2916,6 +2916,10 @@ impl CefHost {
         };
         let browser_settings = BrowserSettings {
             windowless_frame_rate: target_fps,
+            // Always use an opaque white browser canvas (matches Chrome/Firefox default)
+            // so websites without an explicit body background never become transparent
+            // and let Shizu's blurred window chrome bleed through dark text.
+            background_color: 0xFFFF_FFFF,
             ..Default::default()
         };
 
