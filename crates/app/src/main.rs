@@ -351,21 +351,24 @@ impl DeferredCefResize {
         }
         if self.pending != Some(desired) {
             self.pending = Some(desired);
-            self.last_change_at = Some(now);
+            if self.last_change_at.is_none() {
+                self.last_change_at = Some(now);
+            }
         }
         if animating {
             return None;
         }
-        let changed_at = self.last_change_at?;
-        if now.duration_since(changed_at) >= debounce {
-            let had_prev = self.applied.is_some();
-            self.applied = Some(desired);
-            self.pending = None;
-            self.last_change_at = None;
-            if had_prev {
-                self.fade_started_at = Some(now);
+        if let Some(last) = self.last_change_at {
+            if now.duration_since(last) >= debounce {
+                let had_prev = self.applied.is_some();
+                self.applied = Some(desired);
+                self.pending = None;
+                self.last_change_at = None;
+                if had_prev {
+                    self.fade_started_at = Some(now);
+                }
+                return Some(desired);
             }
-            return Some(desired);
         }
         None
     }
@@ -4505,19 +4508,26 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
                     let h = (bottom_px - top_px).max(1.0) as u32;
                     let now = Instant::now();
                     let sidebar_anim = self.anim.prune_and_is_active(now);
-                    let is_resizing = self
-                        .egui_ctx
-                        .data(|d| d.get_temp::<bool>(Id::unique("sidebar_drag_resizing")).unwrap_or(false));
-                    let pin_active = sidebar_anim || is_resizing || self.cef_resize.has_pending();
+                    let pointer_down = self.egui_ctx.input(|i| i.pointer.primary_down());
+                    let is_resizing = pointer_down
+                        && self
+                            .egui_ctx
+                            .data(|d| d.get_temp::<bool>(Id::unique("sidebar_drag_resizing")).unwrap_or(false));
+                    if !pointer_down {
+                        self.egui_ctx
+                            .data_mut(|d| d.insert_temp(Id::unique("sidebar_drag_resizing"), false));
+                    }
+                    // Keep the cached texture pinned during sidebar drag/animation; for normal
+                    // window resizes, throttle CEF updates to ~30Hz so resizing stays snappy and never blanks out.
+                    let pin_active = sidebar_anim || is_resizing;
                     self.egui_ctx.data_mut(|d| {
                         d.insert_temp(Id::unique("viewport_resize_pin"), pin_active);
                     });
-                    // Keep CEF pinned during active drag/animation and fire one clean resize when settled.
                     if let Some((rw, rh, rscale)) = self.cef_resize.poll(
                         (w, h, scale),
                         sidebar_anim || is_resizing,
                         now,
-                        Duration::from_millis(45),
+                        Duration::from_millis(32),
                     ) {
                         cef.resize(rw, rh, rscale);
                     }
