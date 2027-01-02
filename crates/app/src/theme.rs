@@ -239,8 +239,6 @@ impl Palette {
         let alpha = self.popover_bg.a();
         self.popover_bg = Color32::from_rgba_unmultiplied(pop[0], pop[1], pop[2], alpha);
         let _ = (acc, preset);
-        self.border_contrast =
-            Color32::from_rgba_unmultiplied(self.accent.r(), self.accent.g(), self.accent.b(), 120);
         self
     }
 

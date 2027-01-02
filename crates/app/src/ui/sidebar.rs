@@ -1950,7 +1950,7 @@ pub(crate) fn show_browser_menu(
             }
             Frame::new()
                 .fill(p.popover_bg)
-                .stroke(Stroke::new(1.0, p.border_contrast))
+                .stroke(Stroke::new(1.0, p.border))
                 .corner_radius(CornerRadius::same(12))
                 .inner_margin(Margin::same(6))
                 .shadow(egui::Shadow {
@@ -2437,7 +2437,7 @@ pub(crate) fn show_tab_context_menu(
         .show(ctx, |ui| {
             Frame::new()
                 .fill(p.popover_bg)
-                .stroke(Stroke::new(1.0, p.border_contrast))
+                .stroke(Stroke::new(1.0, p.border))
                 .corner_radius(CornerRadius::same(12))
                 .inner_margin(Margin::same(6))
                 .show(ui, |ui| {
