@@ -526,13 +526,90 @@ fn import_chromium_cookies(profile_dir: &Path, tmp: &TempDbDir, bundle: &mut Imp
         return;
     };
     let script = r#"
-import sqlite3, json, sys
+import sqlite3, json, sys, subprocess, hashlib
+
+def get_key(prefix):
+    try:
+        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+    except Exception:
+        return None
+    if prefix == b"v10":
+        secret = b"peanuts"
+    else:
+        secret = None
+        for app in ("chrome", "chromium", "brave", "vivaldi", "helium"):
+            try:
+                out = subprocess.check_output(
+                    ["secret-tool", "lookup", "application", app],
+                    stderr=subprocess.DEVNULL, timeout=3
+                ).strip()
+                if out:
+                    secret = out
+                    break
+            except Exception:
+                continue
+        if not secret:
+            for lbl in ("Chrome Safe Storage", "Chromium Safe Storage", "Brave Safe Storage", "Vivaldi Safe Storage", "Helium Safe Storage"):
+                try:
+                    out = subprocess.check_output(
+                        ["secret-tool", "lookup", "xdg:schema", "chrome_libsecret_os_crypt_password_v2", "application", lbl],
+                        stderr=subprocess.DEVNULL, timeout=3
+                    ).strip()
+                    if out:
+                        secret = out
+                        break
+                except Exception:
+                    continue
+    if not secret:
+        return None
+    return hashlib.pbkdf2_hmac("sha1", secret, b"saltysalt", 1, 16)
+
+def decrypt_val(enc, keys):
+    if not enc or len(enc) < 4:
+        return None
+    pfx = enc[:3]
+    if pfx not in (b"v10", b"v11"):
+        return None
+    key = keys.get(pfx)
+    if key is None:
+        key = get_key(pfx)
+        keys[pfx] = key
+    if not key:
+        return None
+    try:
+        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+        dec = Cipher(algorithms.AES(key), modes.CBC(b" " * 16)).decryptor()
+        raw = dec.update(enc[3:]) + dec.finalize()
+        pad = raw[-1]
+        if 1 <= pad <= 16:
+            raw = raw[:-pad]
+        # Chromium >=130 prepends a 32-byte SHA256 domain hash to cookie values.
+        if len(raw) > 32:
+            try:
+                return raw.decode("utf-8")
+            except UnicodeDecodeError:
+                return raw[32:].decode("utf-8", errors="ignore")
+        return raw.decode("utf-8", errors="ignore")
+    except Exception:
+        return None
+
 con = sqlite3.connect(sys.argv[1])
+keys = {}
 rows = con.execute(
-    "SELECT host_key, name, value, path, is_secure, is_httponly, expires_utc, samesite, length(encrypted_value) "
+    "SELECT host_key, name, value, path, is_secure, is_httponly, expires_utc, samesite, encrypted_value "
     "FROM cookies"
 ).fetchall()
-print(json.dumps(rows))
+out = []
+for host, name, val, path, sec, ho, exp, ss, enc in rows:
+    if not val and enc:
+        dv = decrypt_val(bytes(enc), keys)
+        if dv:
+            out.append([host, name, dv, path, sec, ho, exp, ss, 0])
+        else:
+            out.append([host, name, "", path, sec, ho, exp, ss, len(enc)])
+    else:
+        out.append([host, name, val, path, sec, ho, exp, ss, 0])
+print(json.dumps(out))
 "#;
     match run_python_json(script, &db) {
         Ok(Value::Array(rows)) => {

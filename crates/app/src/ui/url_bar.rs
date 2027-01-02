@@ -584,9 +584,11 @@ pub fn show_url_bar(
     } else {
         base_right_pad
     };
+    let vpad = ((pill_height - 18.0) * 0.25).clamp(1.0, 5.0);
+    let url_font_size = (pill_height * 0.44).clamp(11.0, 13.5);
     let text_rect = Rect::from_min_max(
-        pos2(pill_rect.left() + 28.0, pill_rect.top() + 6.0),
-        pos2(pill_rect.right() - right_pad, pill_rect.bottom() - 6.0),
+        pos2(pill_rect.left() + 28.0, pill_rect.top() + vpad),
+        pos2(pill_rect.right() - right_pad, pill_rect.bottom() - vpad),
     );
 
     let dropdown_rect = ui
@@ -657,6 +659,7 @@ pub fn show_url_bar(
         let output = TextEdit::singleline(url_draft)
             .id(url_id)
             .frame(Frame::NONE)
+            .font(FontId::proportional(url_font_size))
             .align(Align2::LEFT_CENTER)
             .hint_text("Search or enter URL...")
             .text_color(p.text_primary)
@@ -763,7 +766,7 @@ pub fn show_url_bar(
         let mut job = LayoutJob::single_section(
             display,
             TextFormat {
-                font_id: FontId::proportional(13.0),
+                font_id: FontId::proportional(url_font_size),
                 color: text_color,
                 ..Default::default()
             },

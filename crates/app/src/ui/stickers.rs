@@ -333,51 +333,15 @@ pub fn show_stickers_edit_overlay(
 }
 
 fn sticker_center(
-    ctx: &egui::Context,
-    idx: usize,
+    _ctx: &egui::Context,
+    _idx: usize,
     sticker: &ChromeSticker,
     bounds: Rect,
 ) -> egui::Pos2 {
-    if let (Some(ox), Some(oy)) = (sticker.x_offset_px, sticker.y_offset_px) {
-        let cx = if sticker.right_anchored {
-            bounds.right() - ox as f32
-        } else {
-            bounds.left() + ox as f32
-        };
-        return pos2(cx, bounds.top() + oy as f32);
-    }
-
-    // Legacy stickers saved before pixel offsets existed: lock them to their initial
-    // pixel offset from the nearest horizontal edge and top edge on first draw so they
-    // never drift when the window is resized or tiled.
-    let cache_id = Id::unique((
-        "sticker_legacy_anchor",
-        idx,
-        &sticker.path,
-        sticker.x_milli,
-        sticker.y_milli,
-    ));
-    let (right_anchored, ox, oy) = ctx
-        .data(|d| d.get_temp::<(bool, f32, f32)>(cache_id))
-        .unwrap_or_else(|| {
-            let init_cx = bounds.left() + bounds.width() * (sticker.x_milli as f32 / 1000.0);
-            let init_cy = bounds.top() + bounds.height() * (sticker.y_milli as f32 / 1000.0);
-            let right = sticker.x_milli >= 500;
-            let off_x = if right {
-                bounds.right() - init_cx
-            } else {
-                init_cx - bounds.left()
-            };
-            let off_y = init_cy - bounds.top();
-            ctx.data_mut(|d| d.insert_temp(cache_id, (right, off_x, off_y)));
-            (right, off_x, off_y)
-        });
-    let cx = if right_anchored {
-        bounds.right() - ox
-    } else {
-        bounds.left() + ox
-    };
-    pos2(cx, bounds.top() + oy)
+    pos2(
+        bounds.left() + bounds.width() * (sticker.x_milli as f32 / 1000.0),
+        bounds.top() + bounds.height() * (sticker.y_milli as f32 / 1000.0),
+    )
 }
 
 fn write_sticker_center(next: &mut ChromeSticker, center: egui::Pos2, bounds: Rect) {
