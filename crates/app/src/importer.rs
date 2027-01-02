@@ -229,9 +229,10 @@ pub fn detect_browser_profiles() -> Vec<BrowserProfile> {
         out.extend(profiles);
     }
 
-    // Firefox / Gecko-family browsers
+    // Firefox / Gecko-family browsers (includes Fedora/XDG ~/.config/mozilla/firefox)
     let gecko_roots = [
         ("Zen", config_dir.join("zen")),
+        ("Firefox", config_dir.join("mozilla/firefox")),
         ("Firefox", home.join(".mozilla/firefox")),
         ("LibreWolf", home.join(".librewolf")),
     ];
