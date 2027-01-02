@@ -1132,6 +1132,108 @@ pub fn decode_mozlz4(input: &[u8]) -> Result<Vec<u8>, String> {
 // Merge helpers (deduplicated)
 // ---------------------------------------------------------------------------
 
+/// Extracts cached site favicons directly from Zen/Firefox (`favicons.sqlite`) or
+/// Chromium/Helium (`Favicons` SQLite) as `(host, width, height, rgba_bytes)`.
+pub fn import_favicons(profile: &BrowserProfile) -> Vec<(String, u32, u32, Vec<u8>)> {
+    let Ok(tmp) = TempDbDir::new() else {
+        return Vec::new();
+    };
+    let (src_name, dst_name, script) = match profile.kind {
+        BrowserKind::Firefox => (
+            "favicons.sqlite",
+            "fx_favicons.db",
+            r#"
+import sqlite3, json, sys, base64
+from urllib.parse import urlparse
+con = sqlite3.connect(sys.argv[1])
+rows = con.execute(
+    "SELECT p.page_url, i.data FROM moz_pages_w_icons p "
+    "JOIN moz_icons_to_pages m ON p.id = m.page_id "
+    "JOIN moz_icons i ON m.icon_id = i.id "
+    "WHERE i.data IS NOT NULL AND length(i.data) > 0 AND length(i.data) < 262144 "
+    "ORDER BY i.width DESC"
+).fetchall()
+seen = set()
+out = []
+for page_url, blob in rows:
+    host = (urlparse(page_url).hostname or "").lower()
+    if host.startswith("www."):
+        host = host[4:]
+    if not host or host in seen:
+        continue
+    seen.add(host)
+    out.append([host, base64.b64encode(bytes(blob)).decode("ascii")])
+    if len(out) >= 400:
+        break
+print(json.dumps(out))
+"#,
+        ),
+        BrowserKind::Chromium => (
+            "Favicons",
+            "cr_favicons.db",
+            r#"
+import sqlite3, json, sys, base64
+from urllib.parse import urlparse
+con = sqlite3.connect(sys.argv[1])
+rows = con.execute(
+    "SELECT m.page_url, b.image_data FROM icon_mapping m "
+    "JOIN favicon_bitmaps b ON m.icon_id = b.icon_id "
+    "WHERE b.image_data IS NOT NULL AND length(b.image_data) > 0 AND length(b.image_data) < 262144 "
+    "ORDER BY b.width DESC"
+).fetchall()
+seen = set()
+out = []
+for page_url, blob in rows:
+    host = (urlparse(page_url).hostname or "").lower()
+    if host.startswith("www."):
+        host = host[4:]
+    if not host or host in seen:
+        continue
+    seen.add(host)
+    out.append([host, base64.b64encode(bytes(blob)).decode("ascii")])
+    if len(out) >= 400:
+        break
+print(json.dumps(out))
+"#,
+        ),
+    };
+
+    let src = profile.path.join(src_name);
+    if !src.is_file() {
+        return Vec::new();
+    }
+    let Ok(db) = tmp.copy_sqlite(&src, dst_name) else {
+        return Vec::new();
+    };
+    let Ok(Value::Array(rows)) = run_python_json(script, &db) else {
+        return Vec::new();
+    };
+
+    use base64::Engine as _;
+    let mut out = Vec::new();
+    for row in rows {
+        let Some(arr) = row.as_array() else { continue };
+        let Some(host) = arr.first().and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(b64) = arr.get(1).and_then(Value::as_str) else {
+            continue;
+        };
+        let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(b64) else {
+            continue;
+        };
+        let Ok(img) = image::load_from_memory(&bytes) else {
+            continue;
+        };
+        let rgba = img.into_rgba8();
+        let (w, h) = rgba.dimensions();
+        if w > 0 && h > 0 {
+            out.push((host.to_owned(), w, h, rgba.into_raw()));
+        }
+    }
+    out
+}
+
 pub fn merge_bookmarks(existing: &mut Vec<Bookmark>, imported: &[Bookmark]) -> usize {
     let mut seen: HashSet<String> = existing.iter().map(|b| b.url.clone()).collect();
     let mut added = 0;

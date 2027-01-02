@@ -3634,11 +3634,14 @@ impl BrowserApp {
                             for t in &bundle.tabs {
                                 self.state
                                     .open_tab(ws, t.title.clone(), t.url.clone(), false);
-                                if let Some(host) = extract_host(&t.url) {
-                                    let _ = self.favicons.get_or_fetch(&self.egui_ctx, &host, None);
-                                }
                             }
                             self.persist_session();
+                        }
+                        if bookmarks || history || tabs {
+                            for (host, w, h, rgba) in importer::import_favicons(&profile) {
+                                self.favicons
+                                    .store_rgba(&self.egui_ctx, &host, w, h, &rgba);
+                            }
                         }
                         let cookies_applied = if cookies && !bundle.cookies.is_empty() {
                             #[cfg(feature = "cef")]
