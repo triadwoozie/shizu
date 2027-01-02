@@ -664,13 +664,13 @@ pub fn apply_theme(ctx: &egui::Context, mode: ThemeMode, accent: AccentPreset) {
         style.animation_time = 0.13;
         style.spacing.item_spacing = egui::vec2(BASE_GRID, BASE_GRID);
         let mut scroll = egui::style::ScrollStyle::floating();
-        scroll.floating_width = 5.0;
+        scroll.floating_width = 3.0;
         scroll.floating_allocated_width = 0.0;
         scroll.bar_outer_margin = 2.0;
         scroll.dormant_background_opacity = 0.0;
         scroll.dormant_handle_opacity = 0.0;
-        scroll.active_handle_opacity = 0.55;
-        scroll.interact_handle_opacity = 0.85;
+        scroll.active_handle_opacity = 0.45;
+        scroll.interact_handle_opacity = 0.78;
         style.spacing.scroll = scroll;
     });
 }

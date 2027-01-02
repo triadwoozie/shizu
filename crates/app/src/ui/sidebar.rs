@@ -549,83 +549,115 @@ pub fn show_vertical_tab_rail(
                             ui.set_opacity(ws_fade);
                             Frame::new()
                                 .fill(p.popover_bg)
-                                .stroke(Stroke::new(1.0, p.border_contrast))
-                                .corner_radius(CornerRadius::same(CHROME_RADIUS))
-                                .inner_margin(Margin::same(6))
+                                .stroke(Stroke::new(1.0, p.border))
+                                .corner_radius(CornerRadius::same(10))
+                                .inner_margin(Margin::same(8))
+                                .shadow(egui::Shadow {
+                                    offset: [0, 6],
+                                    blur: 18,
+                                    spread: 0,
+                                    color: Color32::from_black_alpha(105),
+                                })
                                 .show(ui, |ui| {
-                                    ui.set_width(204.0);
+                                    ui.set_width(216.0);
+                                    ui.spacing_mut().item_spacing.y = 3.0;
                                     for (id, name, count) in ws_list {
-                                        let label = if id == active_ws_id {
-                                            format!("• {name}")
-                                        } else {
-                                            name
-                                        };
-                                        ui.horizontal(|ui| {
-                                            let row_w = if can_close { 164.0 } else { 192.0 };
-                                            let (rr, rresp) = ui.allocate_exact_size(
-                                                Vec2::new(row_w, 26.0),
+                                        let is_cur = id == active_ws_id;
+                                        let (rr, rresp) = ui.allocate_exact_size(
+                                            Vec2::new(216.0, 32.0),
+                                            Sense::click(),
+                                        );
+                                        let xr = Rect::from_center_size(
+                                            pos2(rr.right() - 15.0, rr.center().y),
+                                            Vec2::splat(22.0),
+                                        );
+                                        let xresp = if can_close {
+                                            Some(ui.interact(
+                                                xr,
+                                                Id::unique(("ws_close_btn", id.0)),
                                                 Sense::click(),
+                                            ))
+                                        } else {
+                                            None
+                                        };
+                                        let row_hov = rresp.hovered()
+                                            || xresp.as_ref().is_some_and(egui::Response::hovered);
+                                        if is_cur || row_hov {
+                                            ui.painter().rect_filled(
+                                                rr,
+                                                CornerRadius::same(7),
+                                                if is_cur { p.surface_active } else { p.surface_hover },
                                             );
-                                            if rresp.hovered() {
+                                        }
+                                        // Aligned active dot column
+                                        let dot_c = pos2(rr.left() + 12.0, rr.center().y);
+                                        if is_cur {
+                                            ui.painter().circle_filled(dot_c, 3.5, p.accent);
+                                        } else {
+                                            ui.painter().circle_filled(
+                                                dot_c,
+                                                2.5,
+                                                Color32::from_rgba_unmultiplied(255, 255, 255, 48),
+                                            );
+                                        }
+                                        // Aligned workspace title
+                                        ui.painter().text(
+                                            pos2(rr.left() + 24.0, rr.center().y),
+                                            Align2::LEFT_CENTER,
+                                            &name,
+                                            FontId::proportional(12.5),
+                                            if is_cur || row_hov {
+                                                p.text_primary
+                                            } else {
+                                                p.text_secondary
+                                            },
+                                        );
+                                        // Evenly spaced count badge to the left of the close button
+                                        let count_x = if can_close {
+                                            xr.left() - 8.0
+                                        } else {
+                                            rr.right() - 10.0
+                                        };
+                                        ui.painter().text(
+                                            pos2(count_x, rr.center().y),
+                                            Align2::RIGHT_CENTER,
+                                            count.to_string(),
+                                            FontId::proportional(11.0),
+                                            p.text_discarded,
+                                        );
+                                        if let Some(ref xresp) = xresp {
+                                            if xresp.hovered() {
                                                 ui.painter().rect_filled(
-                                                    rr,
-                                                    CornerRadius::same(6),
+                                                    xr,
+                                                    CornerRadius::same(5),
                                                     p.surface_hover,
                                                 );
                                             }
-                                            ui.painter().text(
-                                                pos2(rr.left() + 8.0, rr.center().y),
-                                                Align2::LEFT_CENTER,
-                                                &label,
-                                                FontId::proportional(12.5),
-                                                if id == active_ws_id || rresp.hovered() {
-                                                    p.text_primary
+                                            icons::paint_sized(
+                                                ui.painter(),
+                                                xr.center(),
+                                                IconKind::Close,
+                                                11.5,
+                                                if xresp.hovered() {
+                                                    p.danger
                                                 } else {
-                                                    p.text_secondary
+                                                    p.text_discarded
                                                 },
                                             );
-                                            ui.painter().text(
-                                                pos2(rr.right() - 8.0, rr.center().y),
-                                                Align2::RIGHT_CENTER,
-                                                count.to_string(),
-                                                FontId::proportional(11.0),
-                                                p.text_discarded,
-                                            );
-                                            if rresp.clicked() {
-                                                actions.push(UiAction::SwitchWorkspace(id));
+                                            if xresp.clone().on_hover_text("Close workspace").clicked() {
+                                                actions.push(UiAction::CloseWorkspace(id));
                                                 ui.ctx().data_mut(|d| d.insert_temp(pop_id, false));
+                                                continue;
                                             }
-                                            if can_close {
-                                                let (xr, xresp) = ui.allocate_exact_size(
-                                                    Vec2::splat(24.0),
-                                                    Sense::click(),
-                                                );
-                                                if xresp.hovered() {
-                                                    ui.painter().rect_filled(
-                                                        xr,
-                                                        CornerRadius::same(5),
-                                                        p.surface_active,
-                                                    );
-                                                }
-                                                icons::paint_sized(
-                                                    ui.painter(),
-                                                    xr.center(),
-                                                    IconKind::Close,
-                                                    12.0,
-                                                    if xresp.hovered() {
-                                                        p.danger
-                                                    } else {
-                                                        p.text_discarded
-                                                    },
-                                                );
-                                                if xresp.on_hover_text("Close workspace").clicked() {
-                                                    actions.push(UiAction::CloseWorkspace(id));
-                                                    ui.ctx().data_mut(|d| d.insert_temp(pop_id, false));
-                                                }
-                                            }
-                                        });
+                                        }
+                                        if rresp.clicked() {
+                                            actions.push(UiAction::SwitchWorkspace(id));
+                                            ui.ctx().data_mut(|d| d.insert_temp(pop_id, false));
+                                        }
                                     }
+                                    ui.add_space(3.0);
                                     draw_hairline(ui, &p);
+                                    ui.add_space(3.0);
                                     if menu_row(ui, &p, "+ New Workspace", "").clicked() {
                                         actions.push(UiAction::CreateWorkspace(String::new()));
                                         ui.ctx().data_mut(|d| d.insert_temp(pop_id, false));

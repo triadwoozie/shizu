@@ -328,7 +328,7 @@ wrap_app! {
                 }
                 #[cfg(target_os = "linux")]
                 let mut features = String::from(
-                    "AcceleratedVideoDecodeLinuxGL,AcceleratedVideoDecodeLinuxZeroCopyGL",
+                    "AcceleratedVideoDecodeLinuxGL,AcceleratedVideoDecodeLinuxZeroCopyGL,OverlayScrollbar",
                 );
                 #[cfg(not(target_os = "linux"))]
                 let mut features = String::new();
