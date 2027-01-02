@@ -887,6 +887,9 @@ wrap_load_handler! {
             }
             let url = CefString::from(&frame.url()).to_string();
             inject_adblock_and_shims(&self.adblock, frame, &url);
+            // Inject minimal autohiding overlay scrollbar CSS (Chromium Linux ignores OverlayScrollbar flag).
+            let sb_js = "(function(){if(document.getElementById('__shizu_sb'))return;var s=document.createElement('style');s.id='__shizu_sb';s.textContent='::-webkit-scrollbar{width:6px;height:6px;background:transparent!important}::-webkit-scrollbar-track{background:transparent!important}::-webkit-scrollbar-button{display:none!important;width:0!important;height:0!important}::-webkit-scrollbar-corner{background:transparent!important}::-webkit-scrollbar-thumb{background:transparent;border-radius:99px}html:hover ::-webkit-scrollbar-thumb,body:hover ::-webkit-scrollbar-thumb{background:rgba(145,145,160,0.38)}::-webkit-scrollbar-thumb:hover{background:rgba(185,185,200,0.68)}';(document.head||document.documentElement).appendChild(s);})();";
+            frame.execute_java_script(Some(&CefString::from(sb_js)), None, 0);
         }
 
         fn on_load_error(

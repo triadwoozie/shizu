@@ -1246,7 +1246,7 @@ fn show_expanded_sidebar(
     actions: &mut Vec<UiAction>,
 ) {
     // 1. Slim Zen-style top row: muted window-control dots left, nav icons right, drag gap between
-    let is_fullscreen = ui.ctx().input(|i| i.viewport().fullscreen.unwrap_or(false));
+    let _is_fullscreen = ui.ctx().input(|i| i.viewport().fullscreen.unwrap_or(false));
     let (row_rect, _) = ui.allocate_exact_size(
         Vec2::new(ui.available_width(), NAV_ROW_HEIGHT),
         Sense::hover(),

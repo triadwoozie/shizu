@@ -49,8 +49,21 @@ pub fn show_topbar(
     let pad = if config.compact_mode { 6 } else { SIDEBAR_PADDING as i8 };
     let show_horiz_strip = config.tab_layout == TabLayout::HorizontalTopBar;
     let strip_h = metrics.tab_strip_height;
-    let nav_h = metrics.nav_toolbar_height;
-    let url_h = metrics.url_pill_height;
+    let custom_h_id = Id::unique("topbar_custom_nav_h");
+    let custom_nav_h = ui.ctx().data(|d| d.get_temp::<f32>(custom_h_id));
+    let nav_h = custom_nav_h.unwrap_or(metrics.nav_toolbar_height).clamp(32.0, 68.0);
+    let url_h = if custom_nav_h.is_some() {
+        (nav_h * 0.74).clamp(24.0, 50.0)
+    } else {
+        metrics.url_pill_height
+    };
+    let top_pad = if show_horiz_strip {
+        0
+    } else if custom_nav_h.is_some() {
+        ((nav_h - url_h) * 0.5).clamp(2.0, 10.0).round() as i8
+    } else {
+        8
+    };
     let bar_bg = if show_horiz_strip {
         p.sidebar_bg
     } else if ui.ctx().data(|d| {
@@ -67,7 +80,7 @@ pub fn show_topbar(
         .inner_margin(Margin {
             left: if show_horiz_strip { 0 } else { pad },
             right: if show_horiz_strip { 0 } else { pad },
-            top: if show_horiz_strip { 0 } else { 8 },
+            top: top_pad,
             bottom: 0,
         })
         .outer_margin(Margin::ZERO)
@@ -549,6 +562,28 @@ pub fn show_topbar(
         });
 
     let r = panel_resp.response.rect;
+    // Bottom-edge drag-to-resize handle for proportional topbar scaling.
+    let resize_r = Rect::from_min_max(
+        pos2(r.left() + 8.0, r.bottom() - 3.0),
+        pos2(r.right() - 8.0, r.bottom() + 4.0),
+    );
+    let rh_resp = ui.interact(resize_r, Id::unique("topbar_resize_handle"), Sense::drag());
+    if rh_resp.hovered() || rh_resp.dragged() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+        ui.ctx()
+            .layer_painter(egui::LayerId::new(
+                egui::Order::Foreground,
+                Id::unique("topbar_resize_line"),
+            ))
+            .line_segment(
+                [pos2(r.left() + 12.0, r.bottom().round()), pos2(r.right() - 12.0, r.bottom().round())],
+                Stroke::new(2.0, p.accent),
+            );
+    }
+    if rh_resp.dragged() {
+        let next_h = (nav_h + rh_resp.drag_delta().y).clamp(32.0, 68.0);
+        ui.ctx().data_mut(|d| d.insert_temp(custom_h_id, next_h));
+    }
     let anchor = Rect::from_min_max(
         pos2((r.right() - 236.0).max(r.left() + 8.0), r.top() + 4.0),
         pos2(r.right(), r.top() + 4.0),
