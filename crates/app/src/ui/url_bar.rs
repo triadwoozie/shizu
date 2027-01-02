@@ -14,14 +14,10 @@ use crate::autocomplete::{
 use crate::config::UiConfig;
 use crate::favicons::FaviconCache;
 use crate::storage::{Bookmark, HistoryEntry};
-use crate::theme::{
-    lerp_color, Palette, BOOKMARKS_BAR_HEIGHT, CHROME_RADIUS, MODAL_RADIUS,
-};
+use crate::theme::{lerp_color, Palette, BOOKMARKS_BAR_HEIGHT, CHROME_RADIUS, MODAL_RADIUS};
 use crate::ui::icons::{self, IconKind};
 use crate::ui::internal_pages::parse_internal_url;
-use crate::ui::{
-    BookmarkContextMenu, BookmarkEditState, SidebarAnimState, UiAction,
-};
+use crate::ui::{BookmarkContextMenu, BookmarkEditState, SidebarAnimState, UiAction};
 
 /// Strips `http://` / `https://`, leading `www.`, path, query, fragment, and trailing `/`
 /// for clean unfocused URL display.
@@ -133,25 +129,32 @@ pub fn show_url_bar(
     );
 
     let pill_height = crate::theme::LayoutMetrics::for_density(config.ui_density).url_pill_height;
-    let (pill_rect, pill_resp) = ui.allocate_exact_size(
-        Vec2::new(ui.available_width(), pill_height),
-        Sense::click(),
-    );
+    let (pill_rect, pill_resp) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), pill_height), Sense::click());
 
     let lock_rect = Rect::from_center_size(
-        pos2((pill_rect.left() + 14.0).round(), pill_rect.center().y.round()),
+        pos2(
+            (pill_rect.left() + 14.0).round(),
+            pill_rect.center().y.round(),
+        ),
         Vec2::splat(22.0),
     );
     let lock_resp = ui.interact(lock_rect, Id::unique("url_pill_lock"), Sense::click());
 
     let shield_rect = Rect::from_center_size(
-        pos2((pill_rect.right() - 16.0).round(), pill_rect.center().y.round()),
+        pos2(
+            (pill_rect.right() - 16.0).round(),
+            pill_rect.center().y.round(),
+        ),
         Vec2::splat(22.0),
     );
     let shield_resp = ui.interact(shield_rect, Id::unique("url_pill_shield"), Sense::click());
 
     let star_rect = Rect::from_center_size(
-        pos2((pill_rect.right() - 42.0).round(), pill_rect.center().y.round()),
+        pos2(
+            (pill_rect.right() - 42.0).round(),
+            pill_rect.center().y.round(),
+        ),
         Vec2::splat(22.0),
     );
     let star_resp = ui.interact(star_rect, Id::unique("url_pill_star"), Sense::click());
@@ -162,7 +165,10 @@ pub fn show_url_bar(
     let show_copy = !active_url.is_empty() && !has_focus;
 
     let copy_rect = Rect::from_center_size(
-        pos2((pill_rect.right() - 68.0).round(), pill_rect.center().y.round()),
+        pos2(
+            (pill_rect.right() - 68.0).round(),
+            pill_rect.center().y.round(),
+        ),
         Vec2::splat(22.0),
     );
     let copy_resp = if show_copy {
@@ -218,7 +224,8 @@ pub fn show_url_bar(
         };
         // Fill only — the single continuous outer rounded border is stroked around
         // `pill_rect.union(dropdown_rect)` in `show_omnibox_dropdown` (zero corner spikes or seam).
-        ui.painter().rect_filled(pill_rect, top_rounding, p.popover_bg);
+        ui.painter()
+            .rect_filled(pill_rect, top_rounding, p.popover_bg);
     } else {
         ui.painter().rect(
             pill_rect,
@@ -253,7 +260,10 @@ pub fn show_url_bar(
         let max_w = (pill_rect.width() - inset_x * 2.0).max(0.0);
         let fill_w = (max_w * next_prog).max(0.0);
         let bar_y = pill_rect.bottom() - bar_h;
-        let bar_r = Rect::from_min_size(pos2(pill_rect.left() + inset_x, bar_y), Vec2::new(fill_w, bar_h));
+        let bar_r = Rect::from_min_size(
+            pos2(pill_rect.left() + inset_x, bar_y),
+            Vec2::new(fill_w, bar_h),
+        );
         let glow_r = Rect::from_min_size(
             pos2(pill_rect.left() + inset_x, bar_y - 1.0),
             Vec2::new(fill_w, bar_h + 1.0),
@@ -326,12 +336,22 @@ pub fn show_url_bar(
         IconKind::Star
     };
     let star_col = lerp_color(
-        if star_hovered { p.text_primary } else { p.text_secondary },
+        if star_hovered {
+            p.text_primary
+        } else {
+            p.text_secondary
+        },
         p.accent,
         star_pop_t,
     );
     let pop_scale = 1.0 + 0.16 * (star_pop_t * std::f32::consts::PI).sin();
-    icons::paint_sized(ui.painter(), star_rect.center(), star_kind, 15.0 * pop_scale, star_col);
+    icons::paint_sized(
+        ui.painter(),
+        star_rect.center(),
+        star_kind,
+        15.0 * pop_scale,
+        star_col,
+    );
     let star_tip = if is_bookmarked {
         "Edit bookmark (Ctrl+D)"
     } else {
@@ -354,15 +374,24 @@ pub fn show_url_bar(
     let copy_hovered = copy_resp.as_ref().is_some_and(egui::Response::hovered);
     if let Some(cr) = copy_resp {
         if copy_hovered {
-            ui.painter()
-                .rect_filled(copy_rect, CornerRadius::same(CHROME_RADIUS), p.surface_hover);
+            ui.painter().rect_filled(
+                copy_rect,
+                CornerRadius::same(CHROME_RADIUS),
+                p.surface_hover,
+            );
         }
         let copy_col = if copy_hovered {
             p.text_primary
         } else {
             p.text_discarded
         };
-        icons::paint_sized(ui.painter(), copy_rect.center(), IconKind::Copy, 15.0, copy_col);
+        icons::paint_sized(
+            ui.painter(),
+            copy_rect.center(),
+            IconKind::Copy,
+            15.0,
+            copy_col,
+        );
         if cr.on_hover_text("Copy URL").clicked() {
             crate::copy_text_reliable(ui.ctx(), active_url);
         }
@@ -390,11 +419,8 @@ pub fn show_url_bar(
         } else {
             lerp_color(Color32::TRANSPARENT, p.surface_hover, shield_hover_t)
         };
-        ui.painter().rect_filled(
-            shield_rect,
-            CornerRadius::same(CHROME_RADIUS),
-            bg,
-        );
+        ui.painter()
+            .rect_filled(shield_rect, CornerRadius::same(CHROME_RADIUS), bg);
     }
 
     let shield_col = if site_blocking {
@@ -411,7 +437,13 @@ pub fn show_url_bar(
     } else {
         IconKind::ShieldOff
     };
-    icons::paint_sized(ui.painter(), shield_rect.center(), shield_kind, 15.0, shield_col);
+    icons::paint_sized(
+        ui.painter(),
+        shield_rect.center(),
+        shield_kind,
+        15.0,
+        shield_col,
+    );
 
     let blocked_count = active_tab.map_or(0, |t| t.blocked_count);
     if site_blocking && blocked_count > 0 {
@@ -424,7 +456,11 @@ pub fn show_url_bar(
         let (badge_bg, badge_fg, badge_stroke) = if anim.shields_popover_open {
             (p.accent, Color32::BLACK, Stroke::NONE)
         } else {
-            (p.surface_active, p.text_secondary, Stroke::new(1.0, p.border))
+            (
+                p.surface_active,
+                p.text_secondary,
+                Stroke::new(1.0, p.border),
+            )
         };
         ui.painter().circle(badge_pos, 5.5, badge_bg, badge_stroke);
         ui.painter().text(
@@ -479,14 +515,21 @@ pub fn show_url_bar(
         let z_w = 56.0;
         let z_right = pill_rect.right() - if show_copy { 84.0 } else { 58.0 };
         let z_rect = Rect::from_min_max(
-            pos2((z_right - z_w).round(), (pill_rect.center().y - 10.0).round()),
+            pos2(
+                (z_right - z_w).round(),
+                (pill_rect.center().y - 10.0).round(),
+            ),
             pos2(z_right.round(), (pill_rect.center().y + 10.0).round()),
         );
         let z_resp = ui.interact(z_rect, Id::unique("url_pill_zoom_reset"), Sense::click());
         let base_bg = if z_resp.hovered() {
             p.surface_active
         } else {
-            lerp_color(p.surface_hover, Color32::from_rgba_unmultiplied(p.accent.r(), p.accent.g(), p.accent.b(), 48), accent_t)
+            lerp_color(
+                p.surface_hover,
+                Color32::from_rgba_unmultiplied(p.accent.r(), p.accent.g(), p.accent.b(), 48),
+                accent_t,
+            )
         };
         let bg_a = ((base_bg.a() as f32) * pill_op).round() as u8;
         ui.painter().rect_filled(
@@ -729,7 +772,8 @@ pub fn show_url_bar(
             .with_clip_rect(text_rect)
             .galley(text_pos, galley, text_color);
 
-        if pill_resp.clicked() && !shield_hovered && !star_hovered && !lock_hovered && !copy_hovered {
+        if pill_resp.clicked() && !shield_hovered && !star_hovered && !lock_hovered && !copy_hovered
+        {
             *focus_url = true;
             ui.ctx().memory_mut(|m| m.request_focus(url_id));
         }
@@ -753,9 +797,10 @@ pub fn show_url_bar(
 
     let shields_anim_id = Id::unique("shields_popover_anim");
     let now_s = ui.ctx().input(|i| i.time);
-    let (prev_s_t, prev_s_time) = ui
-        .ctx()
-        .data(|d| d.get_temp::<(f32, f64)>(shields_anim_id).unwrap_or((0.0, 0.0)));
+    let (prev_s_t, prev_s_time) = ui.ctx().data(|d| {
+        d.get_temp::<(f32, f64)>(shields_anim_id)
+            .unwrap_or((0.0, 0.0))
+    });
     let dt_s = if prev_s_time > 0.0 {
         (now_s - prev_s_time).clamp(0.0, 0.05) as f32
     } else {
@@ -806,11 +851,8 @@ pub fn show_bookmark_context_menu(
     };
     let bm = bm.clone();
     let guard_id = Id::unique("guard_bookmark_ctx_menu");
-    let pos = crate::ui::clamp_popup_pos(
-        menu.screen_pos,
-        Vec2::new(184.0, 160.0),
-        ctx.content_rect(),
-    );
+    let pos =
+        crate::ui::clamp_popup_pos(menu.screen_pos, Vec2::new(184.0, 160.0), ctx.content_rect());
 
     let icon_toggle_label = if bm.icon_only {
         "Show title"
@@ -830,8 +872,19 @@ pub fn show_bookmark_context_menu(
                 .show(ui, |ui| {
                     ui.set_width(176.0);
                     ui.spacing_mut().item_spacing = Vec2::new(0.0, 2.0);
-                    for (idx, label) in ["Open", "Open in new tab", icon_toggle_label, "Edit / Rename...", "Move to Root", "Delete"].iter().enumerate() {
-                        let (r, resp) = ui.allocate_exact_size(Vec2::new(168.0, 28.0), Sense::click());
+                    for (idx, label) in [
+                        "Open",
+                        "Open in new tab",
+                        icon_toggle_label,
+                        "Edit / Rename...",
+                        "Move to Root",
+                        "Delete",
+                    ]
+                    .iter()
+                    .enumerate()
+                    {
+                        let (r, resp) =
+                            ui.allocate_exact_size(Vec2::new(168.0, 28.0), Sense::click());
                         let ht = ui.ctx().animate_bool_with_time(
                             Id::unique(("bm_ctx_row", idx)),
                             resp.hovered(),
@@ -948,10 +1001,8 @@ pub fn show_bookmark_edit_modal(
                     ui.add_space(6.0);
 
                     ui.label(RichText::new("URL").size(11.5).color(p.text_secondary));
-                    let url_resp = ui.add(
-                        TextEdit::singleline(&mut edit.url)
-                            .desired_width(f32::INFINITY),
-                    );
+                    let url_resp =
+                        ui.add(TextEdit::singleline(&mut edit.url).desired_width(f32::INFINITY));
                     if (name_resp.has_focus() || url_resp.has_focus())
                         && ui.input(|i| i.key_pressed(Key::Enter))
                     {
@@ -967,17 +1018,21 @@ pub fn show_bookmark_edit_modal(
 
                     ui.checkbox(
                         &mut edit.pinned_to_bar,
-                        RichText::new("Show on bookmarks bar").size(12.0).color(p.text_secondary),
+                        RichText::new("Show on bookmarks bar")
+                            .size(12.0)
+                            .color(p.text_secondary),
                     );
                     ui.add_space(10.0);
 
                     ui.horizontal(|ui| {
                         if ui
                             .add(
-                                egui::Button::new(RichText::new("Remove").size(12.0).color(p.danger))
-                                    .fill(p.surface_elevated)
-                                    .stroke(Stroke::new(1.0, p.danger))
-                                    .corner_radius(CornerRadius::same(CHROME_RADIUS)),
+                                egui::Button::new(
+                                    RichText::new("Remove").size(12.0).color(p.danger),
+                                )
+                                .fill(p.surface_elevated)
+                                .stroke(Stroke::new(1.0, p.danger))
+                                .corner_radius(CornerRadius::same(CHROME_RADIUS)),
                             )
                             .clicked()
                         {
@@ -988,9 +1043,11 @@ pub fn show_bookmark_edit_modal(
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if ui
                                 .add(
-                                    egui::Button::new(RichText::new("Save").size(12.0).color(Color32::WHITE))
-                                        .fill(p.accent)
-                                        .corner_radius(CornerRadius::same(CHROME_RADIUS)),
+                                    egui::Button::new(
+                                        RichText::new("Save").size(12.0).color(Color32::WHITE),
+                                    )
+                                    .fill(p.accent)
+                                    .corner_radius(CornerRadius::same(CHROME_RADIUS)),
                                 )
                                 .clicked()
                             {
@@ -1004,10 +1061,12 @@ pub fn show_bookmark_edit_modal(
                             }
                             if ui
                                 .add(
-                                    egui::Button::new(RichText::new("Cancel").size(12.0).color(p.text_primary))
-                                        .fill(p.surface_elevated)
-                                        .stroke(Stroke::new(1.0, p.border))
-                                        .corner_radius(CornerRadius::same(CHROME_RADIUS)),
+                                    egui::Button::new(
+                                        RichText::new("Cancel").size(12.0).color(p.text_primary),
+                                    )
+                                    .fill(p.surface_elevated)
+                                    .stroke(Stroke::new(1.0, p.border))
+                                    .corner_radius(CornerRadius::same(CHROME_RADIUS)),
                                 )
                                 .clicked()
                             {
@@ -1075,21 +1134,29 @@ fn show_site_info_popover(
                 .inner_margin(Margin::same(10))
                 .show(ui, |ui| {
                     ui.set_width(240.0);
-                    ui.label(RichText::new(&host).size(13.0).strong().color(p.text_primary));
-                    ui.add_space(2.0);
                     ui.label(
-                        RichText::new(status)
-                            .size(11.0)
-                            .color(if url.starts_with("https://") {
-                                p.accent
-                            } else {
-                                p.text_secondary
-                            }),
+                        RichText::new(&host)
+                            .size(13.0)
+                            .strong()
+                            .color(p.text_primary),
                     );
+                    ui.add_space(2.0);
+                    ui.label(RichText::new(status).size(11.0).color(
+                        if url.starts_with("https://") {
+                            p.accent
+                        } else {
+                            p.text_secondary
+                        },
+                    ));
                     if !host.is_empty() && host != "local" {
                         let origin = format!("https://{host}");
                         ui.add_space(6.0);
-                        ui.label(RichText::new("Permissions").size(11.0).strong().color(p.text_secondary));
+                        ui.label(
+                            RichText::new("Permissions")
+                                .size(11.0)
+                                .strong()
+                                .color(p.text_secondary),
+                        );
                         ui.add_space(2.0);
                         for (perm_key, perm_label) in [
                             ("camera", "Camera"),
@@ -1100,9 +1167,7 @@ fn show_site_info_popover(
                             let cur = config.get_site_permission(&origin, perm_key);
                             ui.horizontal(|ui| {
                                 ui.label(
-                                    RichText::new(perm_label)
-                                        .size(11.5)
-                                        .color(p.text_primary),
+                                    RichText::new(perm_label).size(11.5).color(p.text_primary),
                                 );
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     let btn_label = match cur {
@@ -1134,7 +1199,8 @@ fn show_site_info_popover(
                                                 actions.push(UiAction::SetSitePermission {
                                                     origin: origin.clone(),
                                                     key: perm_key.to_owned(),
-                                                    decision: crate::config::PermissionDecision::Block,
+                                                    decision:
+                                                        crate::config::PermissionDecision::Block,
                                                 })
                                             }
                                             Some(crate::config::PermissionDecision::Block) => {
@@ -1162,7 +1228,10 @@ fn show_site_info_popover(
                             .color(p.text_secondary),
                         );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui.small_button(if site_blocking { "Disable" } else { "Enable" }).clicked() {
+                            if ui
+                                .small_button(if site_blocking { "Disable" } else { "Enable" })
+                                .clicked()
+                            {
                                 actions.push(UiAction::ToggleSiteBlocking);
                             }
                         });
@@ -1205,7 +1274,11 @@ pub fn show_bookmarks_bar(
     // Collect unique top-level folders from bookmarks + empty folders created this session.
     let mut top_folders: Vec<String> = Vec::new();
     for bm in &pinned {
-        if let Some(f) = bm.folder.as_deref().and_then(crate::storage::normalize_folder_path) {
+        if let Some(f) = bm
+            .folder
+            .as_deref()
+            .and_then(crate::storage::normalize_folder_path)
+        {
             let top = f.split('/').next().unwrap_or(&f).to_owned();
             if !top_folders.contains(&top) {
                 top_folders.push(top);
@@ -1223,7 +1296,12 @@ pub fn show_bookmarks_bar(
     let root_bookmarks: Vec<&Bookmark> = pinned
         .iter()
         .copied()
-        .filter(|b| b.folder.as_deref().and_then(crate::storage::normalize_folder_path).is_none())
+        .filter(|b| {
+            b.folder
+                .as_deref()
+                .and_then(crate::storage::normalize_folder_path)
+                .is_none()
+        })
         .collect();
 
     // Allocate full-width background click hitbox FIRST so folders & bookmarks sit on top
@@ -1249,19 +1327,20 @@ pub fn show_bookmarks_bar(
             ui.spacing_mut().item_spacing.x = 6.0;
             if top_folders.is_empty() && root_bookmarks.is_empty() {
                 ui.label(
-                    RichText::new("No bookmarks pinned — click the Star icon or right-click to add a folder")
-                        .size(11.0)
-                        .color(p.text_discarded),
+                    RichText::new(
+                        "No bookmarks pinned — click the Star icon or right-click to add a folder",
+                    )
+                    .size(11.0)
+                    .color(p.text_discarded),
                 );
                 return;
             }
 
             // 1. Render top-level folder chips.
             for folder_name in &top_folders {
-                let is_open = anim
-                    .open_bookmark_folder
-                    .as_deref()
-                    .is_some_and(|open| open == folder_name || open.starts_with(&format!("{folder_name}/")));
+                let is_open = anim.open_bookmark_folder.as_deref().is_some_and(|open| {
+                    open == folder_name || open.starts_with(&format!("{folder_name}/"))
+                });
                 let label_font = FontId::proportional(11.5);
                 let measured = ui
                     .painter()
@@ -1271,10 +1350,27 @@ pub fn show_bookmarks_bar(
                 let max_text_w = 120.0;
                 let text_w = measured.min(max_text_w);
                 let chip_w = (6.0 + 15.0 + 5.0 + text_w + 8.0).min(160.0);
-                let (rect, resp) = ui.allocate_exact_size(Vec2::new(chip_w, 24.0), Sense::click());
-                let is_drop_target = anim.dragging_bookmark.is_some()
+                let (rect, resp) =
+                    ui.allocate_exact_size(Vec2::new(chip_w, 24.0), Sense::click_and_drag());
+                if resp.drag_started() && anim.dragging_bookmark.is_none() {
+                    anim.dragging_bookmark_folder = Some(folder_name.clone());
+                }
+                let is_folder_drop_target = anim
+                    .dragging_bookmark_folder
+                    .as_deref()
+                    .is_some_and(|src| src != folder_name)
                     && pointer_pos.is_some_and(|pt| rect.contains(pt));
-                if is_drop_target {
+                if is_folder_drop_target && ui.input(|i| i.pointer.primary_released()) {
+                    if let Some(from) = anim.dragging_bookmark_folder.take() {
+                        actions.push(UiAction::ReorderBookmarkFolder {
+                            from,
+                            to: folder_name.clone(),
+                        });
+                    }
+                }
+                let is_drop_target = (anim.dragging_bookmark.is_some() || is_folder_drop_target)
+                    && pointer_pos.is_some_and(|pt| rect.contains(pt));
+                if is_drop_target && anim.dragging_bookmark.is_some() {
                     drop_folder = Some(folder_name.clone());
                 }
                 let hover_t = ui.ctx().animate_bool_with_time(
@@ -1312,18 +1408,37 @@ pub fn show_bookmarks_bar(
                     p.text_secondary
                 };
                 let text_left = rect.left() + 6.0 + 15.0 + 5.0;
-                let galley = ui.painter().layout_no_wrap(folder_name.clone(), label_font, text_col);
-                ui.painter().with_clip_rect(Rect::from_min_max(pos2(text_left, rect.top()), pos2(rect.right() - 6.0, rect.bottom()))).galley(
-                    pos2(text_left.round(), (cy - galley.size().y * 0.5).round()),
-                    galley,
-                    text_col,
-                );
+                let galley = ui
+                    .painter()
+                    .layout_no_wrap(folder_name.clone(), label_font, text_col);
+                ui.painter()
+                    .with_clip_rect(Rect::from_min_max(
+                        pos2(text_left, rect.top()),
+                        pos2(rect.right() - 6.0, rect.bottom()),
+                    ))
+                    .galley(
+                        pos2(text_left.round(), (cy - galley.size().y * 0.5).round()),
+                        galley,
+                        text_col,
+                    );
                 if resp.secondary_clicked() {
                     if let Some(pos) = ui.ctx().pointer_latest_pos() {
                         anim.bookmark_folder_menu = Some((Some(folder_name.clone()), pos));
                     }
+                } else if resp.middle_clicked() {
+                    let prefix = format!("{folder_name}/");
+                    for bm in bookmarks.iter().filter(|b| {
+                        b.folder
+                            .as_deref()
+                            .is_some_and(|f| f == folder_name || f.starts_with(&prefix))
+                    }) {
+                        actions.push(UiAction::OpenBookmarkBackground(bm.url.clone()));
+                    }
                 } else if anim.dragging_bookmark.is_none()
-                    && resp.on_hover_text(format!("Folder: {folder_name}")).clicked()
+                    && anim.dragging_bookmark_folder.is_none()
+                    && resp
+                        .on_hover_text(format!("Folder: {folder_name}"))
+                        .clicked()
                 {
                     if is_open {
                         anim.open_bookmark_folder = None;
@@ -1438,7 +1553,9 @@ pub fn show_bookmarks_bar(
                         pos2(text_left, rect.top()),
                         pos2(rect.right() - 6.0, rect.bottom()),
                     );
-                    let galley = ui.painter().layout_no_wrap(bm.title.clone(), label_font, text_col);
+                    let galley =
+                        ui.painter()
+                            .layout_no_wrap(bm.title.clone(), label_font, text_col);
                     let draw_w = galley.size().x.min(avail_text_w);
                     let _ = draw_w;
                     ui.painter().with_clip_rect(clip).galley(
@@ -1457,7 +1574,8 @@ pub fn show_bookmarks_bar(
                     }
                 } else if !is_being_dragged
                     && (resp.middle_clicked()
-                        || (resp.clicked() && ui.input(|i| i.modifiers.ctrl || i.modifiers.command)))
+                        || (resp.clicked()
+                            && ui.input(|i| i.modifiers.ctrl || i.modifiers.command)))
                 {
                     actions.push(UiAction::OpenBookmarkBackground(bm.url.clone()));
                 } else if !is_being_dragged && anim.dragging_bookmark.is_none() {
@@ -1504,7 +1622,9 @@ pub fn show_bookmarks_bar(
                         target_index: target_idx,
                     });
                 }
-            } else if from_folder && pointer_pos.is_some_and(|pt| full_bar_rect.expand(4.0).contains(pt)) {
+            } else if from_folder
+                && pointer_pos.is_some_and(|pt| full_bar_rect.expand(4.0).contains(pt))
+            {
                 actions.push(UiAction::MoveBookmarkToRootAt {
                     url: drag_url,
                     target_index: root_bookmarks.len(),
@@ -1527,15 +1647,20 @@ pub fn show_bookmarks_bar(
     // Anchored floating folder dropdown with smooth ease-out-cubic slide + fade.
     let folder_anim_id = Id::unique("bm_folder_dropdown_anim");
     let now_t = ui.ctx().input(|i| i.time);
-    let (prev_t, prev_time) = ui
-        .ctx()
-        .data(|d| d.get_temp::<(f32, f64)>(folder_anim_id).unwrap_or((0.0, 0.0)));
+    let (prev_t, prev_time) = ui.ctx().data(|d| {
+        d.get_temp::<(f32, f64)>(folder_anim_id)
+            .unwrap_or((0.0, 0.0))
+    });
     let dt = if prev_time > 0.0 {
         (now_t - prev_time).clamp(0.0, 0.05) as f32
     } else {
         0.016
     };
-    let target = if anim.open_bookmark_folder.is_some() { 1.0 } else { 0.0 };
+    let target = if anim.open_bookmark_folder.is_some() {
+        1.0
+    } else {
+        0.0
+    };
     let (open_t, still_anim) = crate::ui::step_anim_progress(prev_t, target, dt, 0.12);
     ui.ctx()
         .data_mut(|d| d.insert_temp(folder_anim_id, (open_t, now_t)));
@@ -1547,7 +1672,8 @@ pub fn show_bookmarks_bar(
         show_bookmark_folder_dropdown(
             ui.ctx(),
             &open_path,
-            anim.bookmark_folder_anchor.unwrap_or(bar_resp.response.rect),
+            anim.bookmark_folder_anchor
+                .unwrap_or(bar_resp.response.rect),
             bookmarks,
             favicons,
             p,
@@ -1587,14 +1713,23 @@ fn show_bookmark_folder_dropdown(
     let slide_y = -4.0 * (1.0 - eased);
     let alpha_u8 = (eased * 255.0).round() as u8;
     let fade = |c: Color32| {
-        Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), ((c.a() as u32 * alpha_u8 as u32) / 255) as u8)
+        Color32::from_rgba_unmultiplied(
+            c.r(),
+            c.g(),
+            c.b(),
+            ((c.a() as u32 * alpha_u8 as u32) / 255) as u8,
+        )
     };
 
     let prefix = format!("{folder_path}/");
     let mut subfolders: Vec<String> = Vec::new();
     let mut items: Vec<&Bookmark> = Vec::new();
     for bm in bookmarks {
-        if let Some(norm) = bm.folder.as_deref().and_then(crate::storage::normalize_folder_path) {
+        if let Some(norm) = bm
+            .folder
+            .as_deref()
+            .and_then(crate::storage::normalize_folder_path)
+        {
             if norm == folder_path {
                 items.push(bm);
             } else if let Some(rest) = norm.strip_prefix(&prefix) {
@@ -1620,7 +1755,10 @@ fn show_bookmark_folder_dropdown(
 
     let bounds = ctx.content_rect();
     let pos = pos2(
-        anchor.left().clamp(bounds.left() + 8.0, (bounds.right() - 236.0).max(bounds.left() + 8.0)),
+        anchor.left().clamp(
+            bounds.left() + 8.0,
+            (bounds.right() - 236.0).max(bounds.left() + 8.0),
+        ),
         (anchor.bottom() + 4.0 + slide_y).round(),
     );
 
@@ -1645,9 +1783,14 @@ fn show_bookmark_folder_dropdown(
                     ui.spacing_mut().item_spacing = Vec2::new(0.0, 2.0);
 
                     if let Some((parent, _)) = folder_path.rsplit_once('/') {
-                        let (r, resp) = ui.allocate_exact_size(Vec2::new(220.0, 28.0), Sense::click());
+                        let (r, resp) =
+                            ui.allocate_exact_size(Vec2::new(220.0, 28.0), Sense::click());
                         if resp.hovered() {
-                            ui.painter().rect_filled(r, CornerRadius::same(CHROME_RADIUS), fade(p.surface_hover));
+                            ui.painter().rect_filled(
+                                r,
+                                CornerRadius::same(CHROME_RADIUS),
+                                fade(p.surface_hover),
+                            );
                         }
                         icons::paint_sized(
                             ui.painter(),
@@ -1671,9 +1814,14 @@ fn show_bookmark_folder_dropdown(
 
                     for sf in &subfolders {
                         let name = crate::storage::folder_display_name(sf);
-                        let (r, resp) = ui.allocate_exact_size(Vec2::new(220.0, 28.0), Sense::click());
+                        let (r, resp) =
+                            ui.allocate_exact_size(Vec2::new(220.0, 28.0), Sense::click());
                         if resp.hovered() {
-                            ui.painter().rect_filled(r, CornerRadius::same(CHROME_RADIUS), fade(p.surface_hover));
+                            ui.painter().rect_filled(
+                                r,
+                                CornerRadius::same(CHROME_RADIUS),
+                                fade(p.surface_hover),
+                            );
                         }
                         icons::paint_sized(
                             ui.painter(),
@@ -1701,22 +1849,30 @@ fn show_bookmark_folder_dropdown(
                     for bm in &items {
                         let host = extract_host(&bm.url).unwrap_or_default();
                         let tex = favicons.get_or_fetch(ctx, &host, None);
-                        let (r, resp) = ui.allocate_exact_size(Vec2::new(220.0, 28.0), Sense::click_and_drag());
-                        let pt_now = ctx.input(|i| i.pointer.interact_pos().or_else(|| i.pointer.hover_pos()));
+                        let (r, resp) =
+                            ui.allocate_exact_size(Vec2::new(220.0, 28.0), Sense::click_and_drag());
+                        let pt_now = ctx
+                            .input(|i| i.pointer.interact_pos().or_else(|| i.pointer.hover_pos()));
                         if resp.drag_started_by(egui::PointerButton::Primary) {
                             if let Some(start) = pt_now {
                                 anim.dragging_bookmark_start = Some(start);
                             }
                         }
                         if resp.dragged_by(egui::PointerButton::Primary) {
-                            if let (Some(start), Some(cur)) = (anim.dragging_bookmark_start, pt_now) {
+                            if let (Some(start), Some(cur)) = (anim.dragging_bookmark_start, pt_now)
+                            {
                                 if start.distance(cur) >= 5.0 {
                                     anim.dragging_bookmark = Some(bm.url.clone());
                                 }
                             }
                         }
-                        let is_dragging_this = anim.dragging_bookmark.as_deref() == Some(bm.url.as_str());
-                        let ht = ctx.animate_bool_with_time(Id::unique(("bm_fd_row", &bm.url)), resp.hovered() && !is_dragging_this, 0.08);
+                        let is_dragging_this =
+                            anim.dragging_bookmark.as_deref() == Some(bm.url.as_str());
+                        let ht = ctx.animate_bool_with_time(
+                            Id::unique(("bm_fd_row", &bm.url)),
+                            resp.hovered() && !is_dragging_this,
+                            0.08,
+                        );
                         if ht > 0.01 {
                             ui.painter().rect_filled(
                                 r,
@@ -1730,17 +1886,38 @@ fn show_bookmark_folder_dropdown(
                                 t.id(),
                                 Rect::from_center_size(ic, Vec2::splat(15.0)),
                                 Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                                Color32::from_white_alpha(if is_dragging_this { 130 } else { alpha_u8 }),
+                                Color32::from_white_alpha(if is_dragging_this {
+                                    130
+                                } else {
+                                    alpha_u8
+                                }),
                             );
                         } else {
-                            icons::paint_sized(ui.painter(), ic, IconKind::Globe, 13.5, fade(p.text_secondary));
+                            icons::paint_sized(
+                                ui.painter(),
+                                ic,
+                                IconKind::Globe,
+                                13.5,
+                                fade(p.text_secondary),
+                            );
                         }
-                        let title = if bm.title.trim().is_empty() { bm.url.as_str() } else { bm.title.as_str() };
-                        let clip = Rect::from_min_max(pos2(r.left() + 28.0, r.top()), pos2(r.right() - 6.0, r.bottom()));
+                        let title = if bm.title.trim().is_empty() {
+                            bm.url.as_str()
+                        } else {
+                            bm.title.as_str()
+                        };
+                        let clip = Rect::from_min_max(
+                            pos2(r.left() + 28.0, r.top()),
+                            pos2(r.right() - 6.0, r.bottom()),
+                        );
                         let galley = ui.painter().layout_no_wrap(
                             title.to_owned(),
                             FontId::proportional(12.0),
-                            fade(if resp.hovered() { p.text_primary } else { p.text_secondary }),
+                            fade(if resp.hovered() {
+                                p.text_primary
+                            } else {
+                                p.text_secondary
+                            }),
                         );
                         ui.painter().with_clip_rect(clip).galley(
                             pos2(r.left() + 28.0, r.center().y - galley.size().y * 0.5),
@@ -1756,7 +1933,8 @@ fn show_bookmark_folder_dropdown(
                             }
                         } else if !is_dragging_this && anim.dragging_bookmark.is_none() {
                             if resp.middle_clicked()
-                                || (resp.clicked() && ctx.input(|i| i.modifiers.ctrl || i.modifiers.command))
+                                || (resp.clicked()
+                                    && ctx.input(|i| i.modifiers.ctrl || i.modifiers.command))
                             {
                                 actions.push(UiAction::OpenBookmarkBackground(bm.url.clone()));
                                 anim.open_bookmark_folder = None;
@@ -1769,7 +1947,11 @@ fn show_bookmark_folder_dropdown(
 
                     if subfolders.is_empty() && items.is_empty() {
                         ui.add_space(4.0);
-                        ui.label(RichText::new("Empty folder").size(11.5).color(fade(p.text_discarded)));
+                        ui.label(
+                            RichText::new("Empty folder")
+                                .size(11.5)
+                                .color(fade(p.text_discarded)),
+                        );
                         ui.add_space(4.0);
                     }
                 });
@@ -1777,7 +1959,13 @@ fn show_bookmark_folder_dropdown(
 
     let guard_id = Id::unique("guard_bm_folder_dropdown");
     if anim.dragging_bookmark.is_none()
-        && crate::ui::should_dismiss_outside_click(ctx, guard_id, true, area_resp.response.rect, Some(anchor))
+        && crate::ui::should_dismiss_outside_click(
+            ctx,
+            guard_id,
+            true,
+            area_resp.response.rect,
+            Some(anchor),
+        )
     {
         anim.open_bookmark_folder = None;
     }
@@ -1808,9 +1996,14 @@ fn show_bookmark_folder_context_menu(
                 .show(ui, |ui| {
                     ui.set_width(188.0);
                     let mut btn = |label: &str| -> bool {
-                        let (r, resp) = ui.allocate_exact_size(Vec2::new(188.0, 28.0), Sense::click());
+                        let (r, resp) =
+                            ui.allocate_exact_size(Vec2::new(188.0, 28.0), Sense::click());
                         if resp.hovered() {
-                            ui.painter().rect_filled(r, CornerRadius::same(CHROME_RADIUS), p.surface_hover);
+                            ui.painter().rect_filled(
+                                r,
+                                CornerRadius::same(CHROME_RADIUS),
+                                p.surface_hover,
+                            );
                         }
                         ui.painter().text(
                             pos2(r.left() + 10.0, r.center().y),
@@ -1827,7 +2020,8 @@ fn show_bookmark_folder_context_menu(
                             anim.bookmark_folder_menu = None;
                         }
                         if btn("New Subfolder...") {
-                            anim.bookmark_folder_dialog = Some((Some(folder.clone()), String::new(), false));
+                            anim.bookmark_folder_dialog =
+                                Some((Some(folder.clone()), String::new(), false));
                             anim.bookmark_folder_menu = None;
                         }
                         if btn("Add Current Page Here") {
@@ -1840,7 +2034,8 @@ fn show_bookmark_folder_context_menu(
                         }
                         if btn("Rename...") {
                             let cur_name = crate::storage::folder_display_name(folder).to_owned();
-                            anim.bookmark_folder_dialog = Some((Some(folder.clone()), cur_name, true));
+                            anim.bookmark_folder_dialog =
+                                Some((Some(folder.clone()), cur_name, true));
                             anim.bookmark_folder_menu = None;
                         }
                         if btn("Delete") {
@@ -1884,7 +2079,11 @@ fn show_bookmark_folder_dialog(
         return;
     };
     let mut close = false;
-    let heading = if is_rename { "Rename Folder" } else { "New Bookmark Folder" };
+    let heading = if is_rename {
+        "Rename Folder"
+    } else {
+        "New Bookmark Folder"
+    };
     Area::new(Id::unique("bm_folder_dialog"))
         .order(Order::Foreground)
         .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
@@ -1896,7 +2095,12 @@ fn show_bookmark_folder_dialog(
                 .inner_margin(Margin::same(14))
                 .show(ui, |ui| {
                     ui.set_width(260.0);
-                    ui.label(RichText::new(heading).strong().size(13.0).color(p.text_primary));
+                    ui.label(
+                        RichText::new(heading)
+                            .strong()
+                            .size(13.0)
+                            .color(p.text_primary),
+                    );
                     ui.add_space(8.0);
                     let resp = ui.add(
                         TextEdit::singleline(&mut draft)
@@ -1907,7 +2111,11 @@ fn show_bookmark_folder_dialog(
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {
                         let enter = ui.input(|i| i.key_pressed(Key::Enter));
-                        if ui.button(if is_rename { "Rename" } else { "Create" }).clicked() || enter {
+                        if ui
+                            .button(if is_rename { "Rename" } else { "Create" })
+                            .clicked()
+                            || enter
+                        {
                             let clean = draft.trim();
                             if !clean.is_empty() {
                                 if is_rename {
@@ -1927,7 +2135,8 @@ fn show_bookmark_folder_dialog(
                             }
                             close = true;
                         }
-                        if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                        if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(Key::Escape))
+                        {
                             close = true;
                         }
                     });
@@ -1984,8 +2193,10 @@ fn show_shields_popover(
     let width = 300.0;
     let bounds = ctx.content_rect();
     let pos = pos2(
-        (anchor.right() - width)
-            .clamp(bounds.left() + 8.0, (bounds.right() - width - 8.0).max(bounds.left() + 8.0)),
+        (anchor.right() - width).clamp(
+            bounds.left() + 8.0,
+            (bounds.right() - width - 8.0).max(bounds.left() + 8.0),
+        ),
         (anchor.bottom() + 6.0 + slide_y).round(),
     );
 
@@ -2300,7 +2511,13 @@ fn show_shields_popover(
         });
 
     let guard_id = Id::unique("guard_site_shields_popover");
-    if crate::ui::should_dismiss_outside_click(ctx, guard_id, true, area_resp.response.rect, Some(anchor)) {
+    if crate::ui::should_dismiss_outside_click(
+        ctx,
+        guard_id,
+        true,
+        area_resp.response.rect,
+        Some(anchor),
+    ) {
         *open = false;
     }
 }

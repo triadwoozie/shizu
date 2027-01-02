@@ -129,7 +129,9 @@ fn create_dmabuf_wgpu_setup() -> Result<WgpuSetupExisting, String> {
         let ext_drm_mod = ash::ext::image_drm_format_modifier::NAME;
         let ext_foreign = ash::ext::queue_family_foreign::NAME;
         if !has_ext(ext_mem_fd) || !has_ext(ext_drm_mod) {
-            return Err("missing VK_KHR_external_memory_fd or VK_EXT_image_drm_format_modifier".to_owned());
+            return Err(
+                "missing VK_KHR_external_memory_fd or VK_EXT_image_drm_format_modifier".to_owned(),
+            );
         }
         let has_foreign_queue = has_ext(ext_foreign);
 
@@ -148,7 +150,8 @@ fn create_dmabuf_wgpu_setup() -> Result<WgpuSetupExisting, String> {
         let family_index = qf_props
             .iter()
             .position(|q| q.queue_flags.contains(vk::QueueFlags::GRAPHICS))
-            .ok_or_else(|| "no Vulkan graphics queue family".to_owned())? as u32;
+            .ok_or_else(|| "no Vulkan graphics queue family".to_owned())?
+            as u32;
 
         let queue_priorities = [1.0f32];
         let queue_info = [vk::DeviceQueueCreateInfo::default()

@@ -10,7 +10,9 @@ use egui::{
 use crate::config::UiConfig;
 use crate::retro_audio::RetroAudio;
 use crate::storage::{Bookmark, DownloadEntry, HistoryEntry};
-use crate::theme::{lerp_color, Palette, CHROME_RADIUS, MODAL_RADIUS, SPACING_ITEM, SPACING_SECTION};
+use crate::theme::{
+    lerp_color, Palette, CHROME_RADIUS, MODAL_RADIUS, SPACING_ITEM, SPACING_SECTION,
+};
 use crate::ui::downloads_page::show_downloads_page;
 use crate::ui::history_page::show_history_page;
 use crate::ui::icons::{self, IconKind};
@@ -129,10 +131,67 @@ impl DownloadTypeFilter {
             .to_ascii_lowercase();
         match self {
             Self::All => true,
-            Self::Archives => matches!(ext.as_str(), "zip" | "tar" | "gz" | "xz" | "7z" | "rar" | "bz2" | "zst" | "iso" | "dmg" | "appimage" | "deb" | "rpm"),
-            Self::Media => matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" | "mp4" | "mkv" | "webm" | "mov" | "avi" | "mp3" | "wav" | "flac" | "ogg" | "m4a"),
-            Self::Documents => matches!(ext.as_str(), "pdf" | "doc" | "docx" | "txt" | "md" | "rtf" | "csv" | "xlsx" | "pptx" | "epub"),
-            Self::Code => matches!(ext.as_str(), "rs" | "py" | "js" | "ts" | "tsx" | "jsx" | "json" | "toml" | "yaml" | "yml" | "sh" | "html" | "css" | "c" | "cpp" | "h" | "go" | "java" | "sql" | "xml"),
+            Self::Archives => matches!(
+                ext.as_str(),
+                "zip"
+                    | "tar"
+                    | "gz"
+                    | "xz"
+                    | "7z"
+                    | "rar"
+                    | "bz2"
+                    | "zst"
+                    | "iso"
+                    | "dmg"
+                    | "appimage"
+                    | "deb"
+                    | "rpm"
+            ),
+            Self::Media => matches!(
+                ext.as_str(),
+                "png"
+                    | "jpg"
+                    | "jpeg"
+                    | "webp"
+                    | "gif"
+                    | "svg"
+                    | "mp4"
+                    | "mkv"
+                    | "webm"
+                    | "mov"
+                    | "avi"
+                    | "mp3"
+                    | "wav"
+                    | "flac"
+                    | "ogg"
+                    | "m4a"
+            ),
+            Self::Documents => matches!(
+                ext.as_str(),
+                "pdf" | "doc" | "docx" | "txt" | "md" | "rtf" | "csv" | "xlsx" | "pptx" | "epub"
+            ),
+            Self::Code => matches!(
+                ext.as_str(),
+                "rs" | "py"
+                    | "js"
+                    | "ts"
+                    | "tsx"
+                    | "jsx"
+                    | "json"
+                    | "toml"
+                    | "yaml"
+                    | "yml"
+                    | "sh"
+                    | "html"
+                    | "css"
+                    | "c"
+                    | "cpp"
+                    | "h"
+                    | "go"
+                    | "java"
+                    | "sql"
+                    | "xml"
+            ),
         }
     }
 }
@@ -368,17 +427,19 @@ pub(super) fn pill_btn(ui: &mut Ui, p: &Palette, label: &str, selected: bool) ->
     } else {
         p.sidebar_bg
     })
-    .stroke(Stroke::new(
-        1.0,
-        if selected { p.accent } else { p.border },
-    ))
+    .stroke(Stroke::new(1.0, if selected { p.accent } else { p.border }))
     .corner_radius(CornerRadius::same(CHROME_RADIUS))
     .min_size(Vec2::new(0.0, 26.0));
     ui.add(btn)
 }
 
 fn show_gpu(ui: &mut Ui, config: &UiConfig, p: &Palette) {
-    page_header(ui, p, "Graphics diagnostics and feature flags", "GPU & WebGPU Status");
+    page_header(
+        ui,
+        p,
+        "Graphics diagnostics and feature flags",
+        "GPU & WebGPU Status",
+    );
     section_card(ui, p, |ui| {
         for (k, v) in [
             ("CEF Version", "158.0.7 (Alloy OSR)".to_owned()),
@@ -497,7 +558,11 @@ fn show_bookmarks(
                     if pill_btn(
                         ui,
                         p,
-                        if bm.pinned_to_bar { "Pinned" } else { "Pin to bar" },
+                        if bm.pinned_to_bar {
+                            "Pinned"
+                        } else {
+                            "Pin to bar"
+                        },
                         bm.pinned_to_bar,
                     )
                     .clicked()
@@ -519,12 +584,7 @@ fn show_bookmarks(
     });
 }
 
-fn show_discards(
-    ui: &mut Ui,
-    state: &BrowserState,
-    p: &Palette,
-    actions: &mut Vec<UiAction>,
-) {
+fn show_discards(ui: &mut Ui, state: &BrowserState, p: &Palette, actions: &mut Vec<UiAction>) {
     page_header(ui, p, "TELEMETRY // MEMORY", "Tab Discards & LRU");
 
     let live_count = state
@@ -572,7 +632,8 @@ fn show_discards(
         let seg_w = (bar_w - gap * (segs as f32 - 1.0)) / segs as f32;
         for i in 0..segs {
             let x = bar_rect.left() + i as f32 * (seg_w + gap);
-            let sr = egui::Rect::from_min_size(egui::pos2(x, bar_rect.top()), Vec2::new(seg_w, 12.0));
+            let sr =
+                egui::Rect::from_min_size(egui::pos2(x, bar_rect.top()), Vec2::new(seg_w, 12.0));
             let col = if i < filled {
                 p.accent
             } else {
@@ -602,13 +663,21 @@ fn show_discards(
             };
 
             ui.horizontal(|ui| {
-                ui.label(RichText::new(status).size(11.0).monospace().color(status_col));
-                ui.label(RichText::new(&tab.title).size(12.5).color(p.text_primary));
                 ui.label(
-                    RichText::new(format!("blk:{} seq:{}", tab.blocked_count, tab.last_accessed_seq))
+                    RichText::new(status)
                         .size(11.0)
                         .monospace()
-                        .color(p.text_secondary),
+                        .color(status_col),
+                );
+                ui.label(RichText::new(&tab.title).size(12.5).color(p.text_primary));
+                ui.label(
+                    RichText::new(format!(
+                        "blk:{} seq:{}",
+                        tab.blocked_count, tab.last_accessed_seq
+                    ))
+                    .size(11.0)
+                    .monospace()
+                    .color(p.text_secondary),
                 );
                 if tab.is_discarded() {
                     if pill_btn(ui, p, "Wake", false).clicked() {
@@ -704,7 +773,11 @@ fn show_extensions_page(
             } else {
                 p.accent
             };
-            ui.label(RichText::new(&page_state.extension_status).size(12.0).color(status_col));
+            ui.label(
+                RichText::new(&page_state.extension_status)
+                    .size(12.0)
+                    .color(status_col),
+            );
         }
     });
 
@@ -753,20 +826,26 @@ fn show_extensions_page(
                 ui.add_space(10.0);
                 ui.vertical(|ui| {
                     ui.horizontal(|ui| {
+                        ui.label(RichText::new(&info.name).size(14.0).strong().color(
+                            if is_disabled {
+                                p.text_secondary
+                            } else {
+                                p.text_primary
+                            },
+                        ));
                         ui.label(
-                            RichText::new(&info.name)
-                                .size(14.0)
-                                .strong()
-                                .color(if is_disabled { p.text_secondary } else { p.text_primary }),
-                        );
-                        ui.label(
-                            RichText::new(format!("v{} · MV{}", info.version, info.manifest_version))
-                                .size(11.5)
-                                .color(if info.valid && info.manifest_version < 3 {
+                            RichText::new(format!(
+                                "v{} · MV{}",
+                                info.version, info.manifest_version
+                            ))
+                            .size(11.5)
+                            .color(
+                                if info.valid && info.manifest_version < 3 {
                                     p.danger
                                 } else {
                                     p.text_secondary
-                                }),
+                                },
+                            ),
                         );
                         if info.valid && info.manifest_version < 3 {
                             ui.label(
@@ -783,11 +862,7 @@ fn show_extensions_page(
                                 .color(p.text_secondary),
                         );
                     }
-                    ui.label(
-                        RichText::new(ext_path)
-                            .size(11.0)
-                            .color(p.text_discarded),
-                    );
+                    ui.label(RichText::new(ext_path).size(11.0).color(p.text_discarded));
                 });
             });
             ui.add_space(10.0);
@@ -805,7 +880,11 @@ fn show_extensions_page(
                 if pill_btn(
                     ui,
                     p,
-                    if is_pinned { "Pinned" } else { "Pin to toolbar" },
+                    if is_pinned {
+                        "Pinned"
+                    } else {
+                        "Pin to toolbar"
+                    },
                     is_pinned,
                 )
                 .clicked()
@@ -813,7 +892,9 @@ fn show_extensions_page(
                     actions.push(UiAction::TogglePinExtension(ext_path.clone()));
                 }
                 if pill_btn(ui, p, "Open folder", false).clicked() {
-                    actions.push(UiAction::OpenDownloadFolder(std::path::PathBuf::from(ext_path)));
+                    actions.push(UiAction::OpenDownloadFolder(std::path::PathBuf::from(
+                        ext_path,
+                    )));
                 }
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                     if pill_btn(ui, p, "Remove", false).clicked() {
@@ -826,9 +907,9 @@ fn show_extensions_page(
 }
 
 fn show_updates_page(ui: &mut Ui, p: &Palette, actions: &mut Vec<UiAction>) {
-    let updater = ui.ctx().data(|d| {
-        d.get_temp::<crate::updater::UpdaterHandle>(Id::unique("shizu_updater_handle"))
-    });
+    let updater = ui
+        .ctx()
+        .data(|d| d.get_temp::<crate::updater::UpdaterHandle>(Id::unique("shizu_updater_handle")));
     let app_status = updater.as_ref().map(|u| u.app_status()).unwrap_or_default();
     let cef_status = updater.as_ref().map(|u| u.cef_status()).unwrap_or_default();
     let any_checking = app_status == crate::updater::UpdateStatus::Checking
@@ -965,14 +1046,29 @@ fn show_about(ui: &mut Ui, p: &Palette, actions: &mut Vec<UiAction>) {
     page_header(ui, p, "INDEX // INTERNAL", "Shizu Internal URLs");
     section_card(ui, p, |ui| {
         for (url, desc) in [
-            ("browser://settings", "Appearance, search engine, LRU & adblock settings"),
-            ("browser://extensions", "Load, pin, enable/disable unpacked extensions"),
-            ("browser://bookmarks", "Persistent bookmarks manager (Ctrl+Shift+O)"),
+            (
+                "browser://settings",
+                "Appearance, search engine, LRU & adblock settings",
+            ),
+            (
+                "browser://extensions",
+                "Load, pin, enable/disable unpacked extensions",
+            ),
+            (
+                "browser://bookmarks",
+                "Persistent bookmarks manager (Ctrl+Shift+O)",
+            ),
             ("browser://history", "Session navigation history (Ctrl+H)"),
             ("browser://downloads", "Downloads queue (Ctrl+J)"),
-            ("browser://discards", "Live tab memory & LRU discard controls"),
+            (
+                "browser://discards",
+                "Live tab memory & LRU discard controls",
+            ),
             ("browser://gpu", "GPU & WebGPU diagnostic status"),
-            ("browser://about", "This internal URL index (chrome://chrome-urls)"),
+            (
+                "browser://about",
+                "This internal URL index (chrome://chrome-urls)",
+            ),
             ("browser://updates", "Check & update Shizu and CEF runtime"),
             ("browser://welcome", "First-run welcome and setup guide"),
         ] {
@@ -1004,7 +1100,8 @@ pub(crate) fn paint_download_progress_bar(
     if dl.total_bytes > 0 {
         let frac = (dl.percent() / 100.0).clamp(0.0, 1.0);
         if frac > 0.0 {
-            let fill_r = Rect::from_min_size(bar_r.min, Vec2::new(bar_r.width() * frac, bar_r.height()));
+            let fill_r =
+                Rect::from_min_size(bar_r.min, Vec2::new(bar_r.width() * frac, bar_r.height()));
             ui.painter()
                 .rect_filled(fill_r, CornerRadius::same(2), fill_col);
         }
@@ -1066,7 +1163,11 @@ fn sample_grid_3x3(grid: &[[u8; 3]; 9], u: f32, v: f32, alpha: u8) -> Color32 {
     let fv = v - r0 as f32;
     let lerp = |a: f32, b: f32, t: f32| a + (b - a) * t;
     let sample_ch = |ch: usize| {
-        let top = lerp(grid[r0 * 3 + c0][ch] as f32, grid[r0 * 3 + c0 + 1][ch] as f32, fu);
+        let top = lerp(
+            grid[r0 * 3 + c0][ch] as f32,
+            grid[r0 * 3 + c0 + 1][ch] as f32,
+            fu,
+        );
         let bot = lerp(
             grid[(r0 + 1) * 3 + c0][ch] as f32,
             grid[(r0 + 1) * 3 + c0 + 1][ch] as f32,
@@ -1082,7 +1183,9 @@ fn paint_mesh_in_rect(ui: &Ui, rect: Rect, grid: &[[u8; 3]; 9], alpha: u8, radiu
     if rect.width() < 2.0 || rect.height() < 2.0 {
         return;
     }
-    let r = (radius as f32).min(rect.width() * 0.5).min(rect.height() * 0.5);
+    let r = (radius as f32)
+        .min(rect.width() * 0.5)
+        .min(rect.height() * 0.5);
     let mut mesh = egui::Mesh::default();
     let sample_at = |pt: egui::Pos2| {
         let u = (pt.x - rect.left()) / rect.width();
@@ -1097,10 +1200,26 @@ fn paint_mesh_in_rect(ui: &Ui, rect: Rect, grid: &[[u8; 3]; 9], alpha: u8, radiu
     let mut ring: Vec<egui::Pos2> = Vec::with_capacity(40);
     let segs = 6usize;
     let corners = [
-        (pos2(rect.right() - r, rect.top() + r), -std::f32::consts::FRAC_PI_2, 0.0),
-        (pos2(rect.right() - r, rect.bottom() - r), 0.0, std::f32::consts::FRAC_PI_2),
-        (pos2(rect.left() + r, rect.bottom() - r), std::f32::consts::FRAC_PI_2, std::f32::consts::PI),
-        (pos2(rect.left() + r, rect.top() + r), std::f32::consts::PI, std::f32::consts::PI * 1.5),
+        (
+            pos2(rect.right() - r, rect.top() + r),
+            -std::f32::consts::FRAC_PI_2,
+            0.0,
+        ),
+        (
+            pos2(rect.right() - r, rect.bottom() - r),
+            0.0,
+            std::f32::consts::FRAC_PI_2,
+        ),
+        (
+            pos2(rect.left() + r, rect.bottom() - r),
+            std::f32::consts::FRAC_PI_2,
+            std::f32::consts::PI,
+        ),
+        (
+            pos2(rect.left() + r, rect.top() + r),
+            std::f32::consts::PI,
+            std::f32::consts::PI * 1.5,
+        ),
     ];
     for (c, a0, a1) in corners {
         for i in 0..=segs {
@@ -1122,9 +1241,7 @@ fn paint_mesh_in_rect(ui: &Ui, rect: Rect, grid: &[[u8; 3]; 9], alpha: u8, radiu
 /// Paints a rounded swatch chip with a 3-stop horizontal gradient.
 fn paint_swatch_chip(ui: &Ui, rect: Rect, stops: [[u8; 3]; 3], radius: u8) {
     let grid: [[u8; 3]; 9] = [
-        stops[0], stops[1], stops[2],
-        stops[0], stops[1], stops[2],
-        stops[0], stops[1], stops[2],
+        stops[0], stops[1], stops[2], stops[0], stops[1], stops[2], stops[0], stops[1], stops[2],
     ];
     paint_mesh_in_rect(ui, rect, &grid, 255, radius);
     ui.painter().rect_stroke(
@@ -1146,7 +1263,11 @@ fn paint_search_engine_logo(ui: &Ui, rect: Rect, engine: crate::config::SearchEn
     match engine {
         SearchEngine::Google => {
             // Soft white pill tile with 4-color Google 'G' arcs
-            p.rect_filled(rect, CornerRadius::same(10), Color32::from_rgb(0xF6, 0xF8, 0xFC));
+            p.rect_filled(
+                rect,
+                CornerRadius::same(10),
+                Color32::from_rgb(0xF6, 0xF8, 0xFC),
+            );
             let stroke_w = (s * 0.22).max(3.5);
             let arc = |a0: f32, a1: f32, col: Color32| {
                 let mut pts = Vec::with_capacity(10);
@@ -1161,7 +1282,7 @@ fn paint_search_engine_logo(ui: &Ui, rect: Rect, engine: crate::config::SearchEn
             arc(0.85, 2.35, Color32::from_rgb(0x34, 0xA8, 0x53)); // green
             arc(2.35, 3.65, Color32::from_rgb(0xFB, 0xBC, 0x05)); // yellow
             arc(3.65, 5.45, Color32::from_rgb(0xEA, 0x43, 0x35)); // red
-            // Horizontal bar
+                                                                  // Horizontal bar
             p.line_segment(
                 [pos2(c.x - r * 0.05, c.y), pos2(c.x + r * 0.86, c.y)],
                 Stroke::new(stroke_w * 0.92, Color32::from_rgb(0x42, 0x85, 0xF4)),
@@ -1169,29 +1290,55 @@ fn paint_search_engine_logo(ui: &Ui, rect: Rect, engine: crate::config::SearchEn
         }
         SearchEngine::DuckDuckGo => {
             // Warm orange circle with clean stylized duck silhouette
-            p.rect_filled(rect, CornerRadius::same(10), Color32::from_rgb(0xDE, 0x58, 0x33));
+            p.rect_filled(
+                rect,
+                CornerRadius::same(10),
+                Color32::from_rgb(0xDE, 0x58, 0x33),
+            );
             let head = pos2(c.x - r * 0.05, c.y - r * 0.08);
             p.circle_filled(head, r * 0.56, Color32::WHITE);
             p.rect_filled(
-                Rect::from_min_max(pos2(c.x - r * 0.42, c.y + r * 0.08), pos2(c.x + r * 0.34, c.y + r * 0.78)),
+                Rect::from_min_max(
+                    pos2(c.x - r * 0.42, c.y + r * 0.08),
+                    pos2(c.x + r * 0.34, c.y + r * 0.78),
+                ),
                 CornerRadius::same(4),
                 Color32::WHITE,
             );
             // Beak
             p.rect_filled(
-                Rect::from_center_size(pos2(c.x + r * 0.42, c.y + r * 0.02), Vec2::new(r * 0.56, r * 0.24)),
+                Rect::from_center_size(
+                    pos2(c.x + r * 0.42, c.y + r * 0.02),
+                    Vec2::new(r * 0.56, r * 0.24),
+                ),
                 CornerRadius::same(4),
                 Color32::from_rgb(0xF6, 0xC3, 0x43),
             );
             // Eye
-            p.circle_filled(pos2(c.x + r * 0.14, c.y - r * 0.18), r * 0.10, Color32::from_rgb(0x2B, 0x2B, 0x2B));
+            p.circle_filled(
+                pos2(c.x + r * 0.14, c.y - r * 0.18),
+                r * 0.10,
+                Color32::from_rgb(0x2B, 0x2B, 0x2B),
+            );
             // Green bowtie accent
-            p.circle_filled(pos2(c.x - r * 0.12, c.y + r * 0.62), r * 0.16, Color32::from_rgb(0x65, 0xBC, 0x46));
-            p.circle_filled(pos2(c.x + r * 0.16, c.y + r * 0.62), r * 0.16, Color32::from_rgb(0x65, 0xBC, 0x46));
+            p.circle_filled(
+                pos2(c.x - r * 0.12, c.y + r * 0.62),
+                r * 0.16,
+                Color32::from_rgb(0x65, 0xBC, 0x46),
+            );
+            p.circle_filled(
+                pos2(c.x + r * 0.16, c.y + r * 0.62),
+                r * 0.16,
+                Color32::from_rgb(0x65, 0xBC, 0x46),
+            );
         }
         SearchEngine::BraveSearch => {
             // Brave orange tile with crisp geometric white lion shield
-            p.rect_filled(rect, CornerRadius::same(10), Color32::from_rgb(0xFB, 0x54, 0x2B));
+            p.rect_filled(
+                rect,
+                CornerRadius::same(10),
+                Color32::from_rgb(0xFB, 0x54, 0x2B),
+            );
             let shield = vec![
                 pos2(c.x, c.y - r * 0.78),
                 pos2(c.x + r * 0.58, c.y - r * 0.56),
@@ -1202,11 +1349,27 @@ fn paint_search_engine_logo(ui: &Ui, rect: Rect, engine: crate::config::SearchEn
                 pos2(c.x - r * 0.66, c.y + r * 0.02),
                 pos2(c.x - r * 0.58, c.y - r * 0.56),
             ];
-            p.add(egui::Shape::convex_polygon(shield, Color32::WHITE, Stroke::NONE));
+            p.add(egui::Shape::convex_polygon(
+                shield,
+                Color32::WHITE,
+                Stroke::NONE,
+            ));
             // Inner geometric brow & nose accents
             let orange = Color32::from_rgb(0xFB, 0x54, 0x2B);
-            p.line_segment([pos2(c.x - r * 0.36, c.y - r * 0.28), pos2(c.x - r * 0.12, c.y - r * 0.12)], Stroke::new(2.0, orange));
-            p.line_segment([pos2(c.x + r * 0.36, c.y - r * 0.28), pos2(c.x + r * 0.12, c.y - r * 0.12)], Stroke::new(2.0, orange));
+            p.line_segment(
+                [
+                    pos2(c.x - r * 0.36, c.y - r * 0.28),
+                    pos2(c.x - r * 0.12, c.y - r * 0.12),
+                ],
+                Stroke::new(2.0, orange),
+            );
+            p.line_segment(
+                [
+                    pos2(c.x + r * 0.36, c.y - r * 0.28),
+                    pos2(c.x + r * 0.12, c.y - r * 0.12),
+                ],
+                Stroke::new(2.0, orange),
+            );
             let nose = vec![
                 pos2(c.x - r * 0.16, c.y + r * 0.08),
                 pos2(c.x + r * 0.16, c.y + r * 0.08),
@@ -1216,29 +1379,51 @@ fn paint_search_engine_logo(ui: &Ui, rect: Rect, engine: crate::config::SearchEn
         }
         SearchEngine::Startpage | SearchEngine::Custom => {
             // Deep indigo tile with Startpage-style magnifying glass + dot accent
-            p.rect_filled(rect, CornerRadius::same(10), Color32::from_rgb(0x2A, 0x33, 0x6B));
+            p.rect_filled(
+                rect,
+                CornerRadius::same(10),
+                Color32::from_rgb(0x2A, 0x33, 0x6B),
+            );
             p.circle_stroke(
                 pos2(c.x - r * 0.10, c.y - r * 0.10),
                 r * 0.44,
                 Stroke::new(2.6, Color32::from_rgb(0x7B, 0x8F, 0xFF)),
             );
             p.line_segment(
-                [pos2(c.x + r * 0.22, c.y + r * 0.22), pos2(c.x + r * 0.56, c.y + r * 0.56)],
+                [
+                    pos2(c.x + r * 0.22, c.y + r * 0.22),
+                    pos2(c.x + r * 0.56, c.y + r * 0.56),
+                ],
                 Stroke::new(3.0, Color32::from_rgb(0x7B, 0x8F, 0xFF)),
             );
-            p.circle_filled(pos2(c.x - r * 0.10, c.y - r * 0.10), r * 0.16, Color32::WHITE);
+            p.circle_filled(
+                pos2(c.x - r * 0.10, c.y - r * 0.10),
+                r * 0.16,
+                Color32::WHITE,
+            );
         }
     }
 }
 
 /// Draws a full-width centered CTA button with smooth hover interpolation.
-fn welcome_primary_btn(ui: &mut Ui, id_salt: &str, label: &str, height: f32, base: Color32, hover: Color32) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::click());
-    let t = ui.ctx().animate_bool_with_time(Id::unique(id_salt), resp.hovered(), 0.14);
+fn welcome_primary_btn(
+    ui: &mut Ui,
+    id_salt: &str,
+    label: &str,
+    height: f32,
+    base: Color32,
+    hover: Color32,
+) -> egui::Response {
+    let (rect, resp) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::click());
+    let t = ui
+        .ctx()
+        .animate_bool_with_time(Id::unique(id_salt), resp.hovered(), 0.14);
     let fill = lerp_color(base, hover, t);
     let lift = -1.0 * t;
     let draw_rect = rect.translate(Vec2::new(0.0, lift));
-    ui.painter().rect_filled(draw_rect, CornerRadius::same(10), fill);
+    ui.painter()
+        .rect_filled(draw_rect, CornerRadius::same(10), fill);
     ui.painter().text(
         draw_rect.center(),
         Align2::CENTER_CENTER,
@@ -1252,7 +1437,9 @@ fn welcome_primary_btn(ui: &mut Ui, id_salt: &str, label: &str, height: f32, bas
 /// Draws a clean back button with a Phosphor `ArrowLeft` icon (no Unicode tofu).
 fn welcome_back_btn(ui: &mut Ui, p: &Palette) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(72.0, 26.0), Sense::click());
-    let t = ui.ctx().animate_bool_with_time(Id::unique("welcome_back_hover"), resp.hovered(), 0.12);
+    let t = ui
+        .ctx()
+        .animate_bool_with_time(Id::unique("welcome_back_hover"), resp.hovered(), 0.12);
     let fg = lerp_color(p.text_secondary, Color32::WHITE, t);
     icons::paint_sized(
         ui.painter(),
@@ -1272,21 +1459,20 @@ fn welcome_back_btn(ui: &mut Ui, p: &Palette) -> egui::Response {
 }
 
 /// Arc-inspired 3-step first-run onboarding page (`browser://welcome`).
-fn show_welcome_page(
-    ui: &mut Ui,
-    config: &UiConfig,
-    p: &Palette,
-    actions: &mut Vec<UiAction>,
-) {
+fn show_welcome_page(ui: &mut Ui, config: &UiConfig, p: &Palette, actions: &mut Vec<UiAction>) {
     use crate::config::{GradientTheme, SearchEngine};
 
     let step_id = Id::unique("shizu_welcome_step");
     let prev_step_id = Id::unique("shizu_welcome_prev_step");
     let step_time_id = Id::unique("shizu_welcome_step_time");
     let mut step = ui.ctx().data(|d| d.get_temp::<u8>(step_id).unwrap_or(0));
-    let mut prev_step = ui.ctx().data(|d| d.get_temp::<u8>(prev_step_id).unwrap_or(step));
+    let mut prev_step = ui
+        .ctx()
+        .data(|d| d.get_temp::<u8>(prev_step_id).unwrap_or(step));
     let now = ui.ctx().input(|i| i.time);
-    let mut changed_at = ui.ctx().data(|d| d.get_temp::<f64>(step_time_id).unwrap_or(now - 1.0));
+    let mut changed_at = ui
+        .ctx()
+        .data(|d| d.get_temp::<f64>(step_time_id).unwrap_or(now - 1.0));
 
     let anim_t = ((now - changed_at) / 0.28).clamp(0.0, 1.0) as f32;
     let eased = 1.0 - (1.0 - anim_t).powi(3);
@@ -1301,9 +1487,15 @@ fn show_welcome_page(
     // Palette sampled directly from the Shizu icon: cerulean sky blue, crisp cloud white-blue,
     // warm peach-apricot cloud highlight, and deep steel-navy cube tones.
     let hero_grid: [[u8; 3]; 9] = [
-        [0x5E, 0x97, 0xC4], [0x4B, 0x7A, 0xA8], [0x33, 0x52, 0x74],
-        [0x9C, 0xC1, 0xDA], [0x6B, 0x95, 0xB8], [0x46, 0x62, 0x82],
-        [0xD8, 0xC0, 0xB4], [0xBA, 0xC6, 0xD2], [0x6E, 0x7B, 0x8F],
+        [0x5E, 0x97, 0xC4],
+        [0x4B, 0x7A, 0xA8],
+        [0x33, 0x52, 0x74],
+        [0x9C, 0xC1, 0xDA],
+        [0x6B, 0x95, 0xB8],
+        [0x46, 0x62, 0x82],
+        [0xD8, 0xC0, 0xB4],
+        [0xBA, 0xC6, 0xD2],
+        [0x6E, 0x7B, 0x8F],
     ];
     let swatch = config.gradient_theme.swatch();
     let accent_btn = Color32::from_rgb(0x2E, 0x4E, 0x72);
@@ -1311,7 +1503,13 @@ fn show_welcome_page(
     let accent_ring = Color32::from_rgb(0x78, 0xB4, 0xE6);
 
     // Paint ambient rounded backdrop matching card radius
-    paint_mesh_in_rect(ui, full_rect, &hero_grid, if step == 0 { 255 } else { 225 }, 12);
+    paint_mesh_in_rect(
+        ui,
+        full_rect,
+        &hero_grid,
+        if step == 0 { 255 } else { 225 },
+        12,
+    );
 
     // Evenly spaced animated step indicator dots at top-center (4 steps).
     let dots_y = full_rect.top() + 28.0;
@@ -1320,9 +1518,11 @@ fn show_welcome_page(
     let mut dot_ws = [7.0f32; 4];
     let mut total_w = dot_gap * 3.0;
     for i in 0..4usize {
-        let t = ui
-            .ctx()
-            .animate_bool_with_time(Id::unique(("welcome_dot", i as u8)), i as u8 == step, 0.18);
+        let t = ui.ctx().animate_bool_with_time(
+            Id::unique(("welcome_dot", i as u8)),
+            i as u8 == step,
+            0.18,
+        );
         dot_ts[i] = t;
         dot_ws[i] = 7.0 + t * 14.0;
         total_w += dot_ws[i];
@@ -1341,7 +1541,8 @@ fn show_welcome_page(
 
         // Crisp Shizu logo centered cleanly with NO background circle
         let logo_size = 92.0;
-        let logo_rect = Rect::from_center_size(pos2(center.x, center.y - 116.0), Vec2::splat(logo_size));
+        let logo_rect =
+            Rect::from_center_size(pos2(center.x, center.y - 116.0), Vec2::splat(logo_size));
         if let Some(tex) = crate::ui::viewport::shizu_logo_texture(ui.ctx()) {
             ui.painter().image(
                 tex.id(),
@@ -1369,16 +1570,23 @@ fn show_welcome_page(
         );
 
         // Compact rounded arrow CTA button with smooth hover lift
-        let btn_rect = Rect::from_center_size(pos2(center.x, center.y + 92.0), Vec2::new(66.0, 42.0));
+        let btn_rect =
+            Rect::from_center_size(pos2(center.x, center.y + 92.0), Vec2::new(66.0, 42.0));
         let resp = ui.allocate_rect(btn_rect, Sense::click());
-        let hover_t = ui.ctx().animate_bool_with_time(Id::unique("welcome_go_hover"), resp.hovered(), 0.14);
+        let hover_t =
+            ui.ctx()
+                .animate_bool_with_time(Id::unique("welcome_go_hover"), resp.hovered(), 0.14);
         let draw_btn = btn_rect.translate(Vec2::new(0.0, -1.5 * hover_t));
         let bg = lerp_color(accent_btn, accent_btn_hover, hover_t);
-        ui.painter().rect_filled(draw_btn, CornerRadius::same(11), bg);
+        ui.painter()
+            .rect_filled(draw_btn, CornerRadius::same(11), bg);
         ui.painter().rect_stroke(
             draw_btn,
             CornerRadius::same(11),
-            Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, (38.0 + hover_t * 42.0) as u8)),
+            Stroke::new(
+                1.0,
+                Color32::from_rgba_unmultiplied(255, 255, 255, (38.0 + hover_t * 42.0) as u8),
+            ),
             StrokeKind::Inside,
         );
         icons::paint_sized(
@@ -1414,16 +1622,28 @@ fn show_welcome_page(
         );
 
         let left_w = (card_w * 0.41).clamp(245.0, 320.0);
-        let left_rect = Rect::from_min_max(card_rect.min, pos2(card_rect.left() + left_w, card_rect.bottom()));
-        let right_rect = Rect::from_min_max(pos2(left_rect.right(), card_rect.top()), card_rect.max);
+        let left_rect = Rect::from_min_max(
+            card_rect.min,
+            pos2(card_rect.left() + left_w, card_rect.bottom()),
+        );
+        let right_rect =
+            Rect::from_min_max(pos2(left_rect.right(), card_rect.top()), card_rect.max);
 
         ui.painter().line_segment(
-            [pos2(left_rect.right(), card_rect.top() + 20.0), pos2(left_rect.right(), card_rect.bottom() - 20.0)],
+            [
+                pos2(left_rect.right(), card_rect.top() + 20.0),
+                pos2(left_rect.right(), card_rect.bottom() - 20.0),
+            ],
             Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 18)),
         );
         ui.painter().rect_filled(
             right_rect,
-            CornerRadius { nw: 0, ne: 18, sw: 0, se: 18 },
+            CornerRadius {
+                nw: 0,
+                ne: 18,
+                sw: 0,
+                se: 18,
+            },
             Color32::from_rgba_unmultiplied(255, 255, 255, 8),
         );
 
@@ -1459,20 +1679,46 @@ fn show_welcome_page(
             });
 
             let layouts: &[(TabLayout, &str, &str)] = &[
-                (TabLayout::TopbarWithVerticalTabs, "Topbar + Vertical Tabs", "Recommended · address bar on top, calm rail on left"),
-                (TabLayout::VerticalSidebar, "Vertical Sidebar", "Full-height Zen-style sidebar with everything tucked left"),
-                (TabLayout::HorizontalTopBar, "Horizontal Top Bar", "Classic browser layout with tabs along the top edge"),
+                (
+                    TabLayout::TopbarWithVerticalTabs,
+                    "Topbar + Vertical Tabs",
+                    "Recommended · address bar on top, calm rail on left",
+                ),
+                (
+                    TabLayout::VerticalSidebar,
+                    "Vertical Sidebar",
+                    "Full-height Zen-style sidebar with everything tucked left",
+                ),
+                (
+                    TabLayout::HorizontalTopBar,
+                    "Horizontal Top Bar",
+                    "Classic browser layout with tabs along the top edge",
+                ),
             ];
-            let mut right_ui = ui.new_child(egui::UiBuilder::new().max_rect(right_rect.shrink(34.0)));
+            let mut right_ui =
+                ui.new_child(egui::UiBuilder::new().max_rect(right_rect.shrink(34.0)));
             right_ui.with_layout(egui::Layout::top_down(Align::Center), |ui| {
                 ui.add_space(26.0);
                 for &(layout, title, desc) in layouts {
                     let selected = config.tab_layout == layout;
-                    let (row_rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 72.0), Sense::click());
-                    let sel_t = ui.ctx().animate_bool_with_time(Id::unique(("welcome_lay_sel", layout as u8)), selected, 0.16);
-                    let hov_t = ui.ctx().animate_bool_with_time(Id::unique(("welcome_lay_hov", layout as u8)), resp.hovered() && !selected, 0.12);
+                    let (row_rect, resp) = ui
+                        .allocate_exact_size(Vec2::new(ui.available_width(), 72.0), Sense::click());
+                    let sel_t = ui.ctx().animate_bool_with_time(
+                        Id::unique(("welcome_lay_sel", layout as u8)),
+                        selected,
+                        0.16,
+                    );
+                    let hov_t = ui.ctx().animate_bool_with_time(
+                        Id::unique(("welcome_lay_hov", layout as u8)),
+                        resp.hovered() && !selected,
+                        0.12,
+                    );
                     let fill = lerp_color(
-                        lerp_color(Color32::from_rgba_unmultiplied(255, 255, 255, 10), Color32::from_rgba_unmultiplied(255, 255, 255, 20), hov_t),
+                        lerp_color(
+                            Color32::from_rgba_unmultiplied(255, 255, 255, 10),
+                            Color32::from_rgba_unmultiplied(255, 255, 255, 20),
+                            hov_t,
+                        ),
                         Color32::from_rgba_unmultiplied(0x2E, 0x4E, 0x72, 92),
                         sel_t,
                     );
@@ -1500,26 +1746,82 @@ fn show_welcome_page(
                         Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 65)),
                         StrokeKind::Inside,
                     );
-                    let bar_col = lerp_color(Color32::from_rgba_unmultiplied(255, 255, 255, 80), accent_ring, sel_t);
+                    let bar_col = lerp_color(
+                        Color32::from_rgba_unmultiplied(255, 255, 255, 80),
+                        accent_ring,
+                        sel_t,
+                    );
                     match layout {
                         TabLayout::TopbarWithVerticalTabs => {
-                            ui.painter().rect_filled(Rect::from_min_size(mini.min + Vec2::new(3.0, 3.0), Vec2::new(mini.width() - 6.0, 6.0)), CornerRadius::same(2), bar_col);
-                            ui.painter().rect_filled(Rect::from_min_size(mini.min + Vec2::new(3.0, 12.0), Vec2::new(13.0, mini.height() - 15.0)), CornerRadius::same(2), bar_col);
+                            ui.painter().rect_filled(
+                                Rect::from_min_size(
+                                    mini.min + Vec2::new(3.0, 3.0),
+                                    Vec2::new(mini.width() - 6.0, 6.0),
+                                ),
+                                CornerRadius::same(2),
+                                bar_col,
+                            );
+                            ui.painter().rect_filled(
+                                Rect::from_min_size(
+                                    mini.min + Vec2::new(3.0, 12.0),
+                                    Vec2::new(13.0, mini.height() - 15.0),
+                                ),
+                                CornerRadius::same(2),
+                                bar_col,
+                            );
                         }
                         TabLayout::VerticalSidebar => {
-                            ui.painter().rect_filled(Rect::from_min_size(mini.min + Vec2::new(3.0, 3.0), Vec2::new(14.0, mini.height() - 6.0)), CornerRadius::same(2), bar_col);
+                            ui.painter().rect_filled(
+                                Rect::from_min_size(
+                                    mini.min + Vec2::new(3.0, 3.0),
+                                    Vec2::new(14.0, mini.height() - 6.0),
+                                ),
+                                CornerRadius::same(2),
+                                bar_col,
+                            );
                         }
                         TabLayout::HorizontalTopBar => {
-                            ui.painter().rect_filled(Rect::from_min_size(mini.min + Vec2::new(3.0, 3.0), Vec2::new(mini.width() - 6.0, 9.0)), CornerRadius::same(2), bar_col);
+                            ui.painter().rect_filled(
+                                Rect::from_min_size(
+                                    mini.min + Vec2::new(3.0, 3.0),
+                                    Vec2::new(mini.width() - 6.0, 9.0),
+                                ),
+                                CornerRadius::same(2),
+                                bar_col,
+                            );
                         }
                     }
                     let radio_c = pos2(row_rect.left() + 24.0, row_rect.center().y);
-                    ui.painter().circle_stroke(radio_c, 8.5, Stroke::new(1.5, lerp_color(Color32::from_rgba_unmultiplied(255, 255, 255, 110), accent_ring, sel_t)));
+                    ui.painter().circle_stroke(
+                        radio_c,
+                        8.5,
+                        Stroke::new(
+                            1.5,
+                            lerp_color(
+                                Color32::from_rgba_unmultiplied(255, 255, 255, 110),
+                                accent_ring,
+                                sel_t,
+                            ),
+                        ),
+                    );
                     if sel_t > 0.02 {
-                        ui.painter().circle_filled(radio_c, 4.8 * sel_t, accent_ring);
+                        ui.painter()
+                            .circle_filled(radio_c, 4.8 * sel_t, accent_ring);
                     }
-                    ui.painter().text(pos2(row_rect.left() + 46.0, row_rect.center().y - 9.0), Align2::LEFT_CENTER, title, FontId::proportional(14.0), Color32::WHITE);
-                    ui.painter().text(pos2(row_rect.left() + 46.0, row_rect.center().y + 10.0), Align2::LEFT_CENTER, desc, FontId::proportional(11.0), Color32::from_rgba_unmultiplied(255, 255, 255, 160));
+                    ui.painter().text(
+                        pos2(row_rect.left() + 46.0, row_rect.center().y - 9.0),
+                        Align2::LEFT_CENTER,
+                        title,
+                        FontId::proportional(14.0),
+                        Color32::WHITE,
+                    );
+                    ui.painter().text(
+                        pos2(row_rect.left() + 46.0, row_rect.center().y + 10.0),
+                        Align2::LEFT_CENTER,
+                        desc,
+                        FontId::proportional(11.0),
+                        Color32::from_rgba_unmultiplied(255, 255, 255, 160),
+                    );
                     if resp.clicked() {
                         actions.push(UiAction::SetTabLayout(layout));
                     }
@@ -1557,21 +1859,51 @@ fn show_welcome_page(
             });
 
             let engines: &[(SearchEngine, &str, &str)] = &[
-                (SearchEngine::Google, "Google", "Default · fast & comprehensive"),
-                (SearchEngine::DuckDuckGo, "DuckDuckGo", "Private search without tracking"),
-                (SearchEngine::BraveSearch, "Brave Search", "Independent index & privacy"),
-                (SearchEngine::Startpage, "Startpage", "Google results, private wrapper"),
+                (
+                    SearchEngine::Google,
+                    "Google",
+                    "Default · fast & comprehensive",
+                ),
+                (
+                    SearchEngine::DuckDuckGo,
+                    "DuckDuckGo",
+                    "Private search without tracking",
+                ),
+                (
+                    SearchEngine::BraveSearch,
+                    "Brave Search",
+                    "Independent index & privacy",
+                ),
+                (
+                    SearchEngine::Startpage,
+                    "Startpage",
+                    "Google results, private wrapper",
+                ),
             ];
-            let mut right_ui = ui.new_child(egui::UiBuilder::new().max_rect(right_rect.shrink(34.0)));
+            let mut right_ui =
+                ui.new_child(egui::UiBuilder::new().max_rect(right_rect.shrink(34.0)));
             right_ui.with_layout(egui::Layout::top_down(Align::Center), |ui| {
                 ui.add_space(18.0);
                 for &(engine, name, desc) in engines {
                     let selected = config.search_engine == engine;
-                    let (row_rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 64.0), Sense::click());
-                    let sel_t = ui.ctx().animate_bool_with_time(Id::unique(("welcome_eng_sel", engine as u8)), selected, 0.16);
-                    let hov_t = ui.ctx().animate_bool_with_time(Id::unique(("welcome_eng_hov", engine as u8)), resp.hovered() && !selected, 0.12);
+                    let (row_rect, resp) = ui
+                        .allocate_exact_size(Vec2::new(ui.available_width(), 64.0), Sense::click());
+                    let sel_t = ui.ctx().animate_bool_with_time(
+                        Id::unique(("welcome_eng_sel", engine as u8)),
+                        selected,
+                        0.16,
+                    );
+                    let hov_t = ui.ctx().animate_bool_with_time(
+                        Id::unique(("welcome_eng_hov", engine as u8)),
+                        resp.hovered() && !selected,
+                        0.12,
+                    );
                     let fill = lerp_color(
-                        lerp_color(Color32::from_rgba_unmultiplied(255, 255, 255, 10), Color32::from_rgba_unmultiplied(255, 255, 255, 20), hov_t),
+                        lerp_color(
+                            Color32::from_rgba_unmultiplied(255, 255, 255, 10),
+                            Color32::from_rgba_unmultiplied(255, 255, 255, 20),
+                            hov_t,
+                        ),
                         Color32::from_rgba_unmultiplied(0x2E, 0x4E, 0x72, 92),
                         sel_t,
                     );
@@ -1593,10 +1925,18 @@ fn show_welcome_page(
                     ui.painter().circle_stroke(
                         radio_c,
                         8.5,
-                        Stroke::new(1.5, lerp_color(Color32::from_rgba_unmultiplied(255, 255, 255, 110), accent_ring, sel_t)),
+                        Stroke::new(
+                            1.5,
+                            lerp_color(
+                                Color32::from_rgba_unmultiplied(255, 255, 255, 110),
+                                accent_ring,
+                                sel_t,
+                            ),
+                        ),
                     );
                     if sel_t > 0.02 {
-                        ui.painter().circle_filled(radio_c, 4.8 * sel_t, accent_ring);
+                        ui.painter()
+                            .circle_filled(radio_c, 4.8 * sel_t, accent_ring);
                     }
 
                     ui.painter().text(
@@ -1660,9 +2000,11 @@ fn show_welcome_page(
                 });
             });
 
-            let mut right_ui = ui.new_child(egui::UiBuilder::new().max_rect(right_rect.shrink(34.0)));
+            let mut right_ui =
+                ui.new_child(egui::UiBuilder::new().max_rect(right_rect.shrink(34.0)));
             right_ui.with_layout(egui::Layout::top_down(Align::Min), |ui| {
-                let preview_rect = Rect::from_min_size(ui.cursor().min, Vec2::new(ui.available_width(), 74.0));
+                let preview_rect =
+                    Rect::from_min_size(ui.cursor().min, Vec2::new(ui.available_width(), 74.0));
                 ui.advance_cursor_after_rect(preview_rect);
                 paint_swatch_chip(ui, preview_rect, swatch, 12);
                 let mock_tab = Rect::from_min_size(
@@ -1693,11 +2035,24 @@ fn show_welcome_page(
                         ui.spacing_mut().item_spacing.x = gap;
                         for &theme in pair {
                             let selected = config.gradient_theme == theme;
-                            let (tile_rect, resp) = ui.allocate_exact_size(Vec2::new(col_w, 48.0), Sense::click());
-                            let sel_t = ui.ctx().animate_bool_with_time(Id::unique(("welcome_thm_sel", theme as u8)), selected, 0.16);
-                            let hov_t = ui.ctx().animate_bool_with_time(Id::unique(("welcome_thm_hov", theme as u8)), resp.hovered() && !selected, 0.12);
+                            let (tile_rect, resp) =
+                                ui.allocate_exact_size(Vec2::new(col_w, 48.0), Sense::click());
+                            let sel_t = ui.ctx().animate_bool_with_time(
+                                Id::unique(("welcome_thm_sel", theme as u8)),
+                                selected,
+                                0.16,
+                            );
+                            let hov_t = ui.ctx().animate_bool_with_time(
+                                Id::unique(("welcome_thm_hov", theme as u8)),
+                                resp.hovered() && !selected,
+                                0.12,
+                            );
                             let fill = lerp_color(
-                                lerp_color(Color32::from_rgba_unmultiplied(255, 255, 255, 11), Color32::from_rgba_unmultiplied(255, 255, 255, 22), hov_t),
+                                lerp_color(
+                                    Color32::from_rgba_unmultiplied(255, 255, 255, 11),
+                                    Color32::from_rgba_unmultiplied(255, 255, 255, 22),
+                                    hov_t,
+                                ),
                                 Color32::from_rgba_unmultiplied(0x2E, 0x4E, 0x72, 96),
                                 sel_t,
                             );

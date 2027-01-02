@@ -153,15 +153,13 @@ impl TempDbDir {
             .map(|d| d.as_nanos())
             .unwrap_or(0);
         let path = std::env::temp_dir().join(format!("shizu-import-{pid}-{nanos}"));
-        std::fs::create_dir_all(&path)
-            .map_err(|e| format!("failed to create temp dir: {e}"))?;
+        std::fs::create_dir_all(&path).map_err(|e| format!("failed to create temp dir: {e}"))?;
         Ok(Self { path })
     }
 
     fn copy_sqlite(&self, src: &Path, dst_name: &str) -> Result<PathBuf, String> {
         let dst = self.path.join(dst_name);
-        std::fs::copy(src, &dst)
-            .map_err(|e| format!("failed to copy {}: {e}", src.display()))?;
+        std::fs::copy(src, &dst).map_err(|e| format!("failed to copy {}: {e}", src.display()))?;
         for ext in ["-wal", "-shm"] {
             let sidecar = PathBuf::from(format!("{}{ext}", src.display()));
             if sidecar.exists() {
@@ -261,10 +259,7 @@ fn parse_firefox_profiles_ini(
     let mut cur_path = String::new();
     let mut is_relative = true;
 
-    let flush = |profiles: &mut Vec<BrowserProfile>,
-                 name: &str,
-                 path: &str,
-                 rel: bool| {
+    let flush = |profiles: &mut Vec<BrowserProfile>, name: &str, path: &str, rel: bool| {
         if path.is_empty() {
             return;
         }
@@ -354,7 +349,13 @@ pub fn import_from_profile(profile: &BrowserProfile, opts: ImportOptions) -> Imp
         }
         BrowserKind::Firefox => {
             if opts.bookmarks || opts.history {
-                import_firefox_places(&profile.path, &tmp, opts.bookmarks, opts.history, &mut bundle);
+                import_firefox_places(
+                    &profile.path,
+                    &tmp,
+                    opts.bookmarks,
+                    opts.history,
+                    &mut bundle,
+                );
             }
             if opts.tabs {
                 import_firefox_tabs(&profile.path, &mut bundle);
@@ -415,11 +416,7 @@ fn import_chromium_bookmarks(profile_dir: &Path, bundle: &mut ImportBundle) {
     }
 }
 
-fn collect_chromium_bookmark_node(
-    node: &Value,
-    folder: Option<&str>,
-    out: &mut Vec<Bookmark>,
-) {
+fn collect_chromium_bookmark_node(node: &Value, folder: Option<&str>, out: &mut Vec<Bookmark>) {
     let node_type = node.get("type").and_then(Value::as_str).unwrap_or("");
     match node_type {
         "url" => {
@@ -445,7 +442,11 @@ fn collect_chromium_bookmark_node(
             }
         }
         "folder" => {
-            let name = node.get("name").and_then(Value::as_str).unwrap_or("").trim();
+            let name = node
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim();
             let next_folder = match (folder, name) {
                 (Some(parent), n) if !n.is_empty() && parent != n => format!("{parent}/{n}"),
                 (Some(parent), _) => parent.to_owned(),
@@ -493,7 +494,9 @@ print(json.dumps(rows))
         Ok(Value::Array(rows)) => {
             for row in rows {
                 let Some(arr) = row.as_array() else { continue };
-                let Some(url) = arr.first().and_then(Value::as_str) else { continue };
+                let Some(url) = arr.first().and_then(Value::as_str) else {
+                    continue;
+                };
                 let title = arr.get(1).and_then(Value::as_str).unwrap_or("");
                 let _visit_count = arr.get(2).and_then(Value::as_u64).unwrap_or(1) as u32;
                 let wk_us = arr.get(3).and_then(Value::as_i64).unwrap_or(0);
@@ -671,7 +674,10 @@ fn extract_urls_from_snss(bytes: &[u8]) -> Vec<String> {
             while end < bytes.len() && end - start < 2048 {
                 let b = bytes[end];
                 if (0x21..=0x7e).contains(&b)
-                    && !matches!(b, b'"' | b'<' | b'>' | b'\\' | b'^' | b'`' | b'{' | b'|' | b'}')
+                    && !matches!(
+                        b,
+                        b'"' | b'<' | b'>' | b'\\' | b'^' | b'`' | b'{' | b'|' | b'}'
+                    )
                 {
                     end += 1;
                 } else {
@@ -750,7 +756,9 @@ print(json.dumps(out))
                 for row in rows {
                     let Some(arr) = row.as_array() else { continue };
                     let title = arr.first().and_then(Value::as_str).unwrap_or("");
-                    let Some(url) = arr.get(1).and_then(Value::as_str) else { continue };
+                    let Some(url) = arr.get(1).and_then(Value::as_str) else {
+                        continue;
+                    };
                     let folder = arr.get(2).and_then(Value::as_str).unwrap_or("");
                     bundle.bookmarks.push(Bookmark {
                         title: if title.trim().is_empty() {
@@ -789,7 +797,9 @@ print(json.dumps(rows))
             Ok(Value::Array(rows)) => {
                 for row in rows {
                     let Some(arr) = row.as_array() else { continue };
-                    let Some(url) = arr.first().and_then(Value::as_str) else { continue };
+                    let Some(url) = arr.first().and_then(Value::as_str) else {
+                        continue;
+                    };
                     let title = arr.get(1).and_then(Value::as_str).unwrap_or("");
                     let _visit_count = arr.get(2).and_then(Value::as_u64).unwrap_or(1) as u32;
                     let pr_us = arr.get(3).and_then(Value::as_i64).unwrap_or(0);
@@ -1097,7 +1107,10 @@ mod tests {
     fn snss_extracts_http_urls() {
         let blob = b"\x00\x00https://example.com/page\x00\x00chrome-extension://abc/x.html\x00http://rust-lang.org\x00";
         let urls = extract_urls_from_snss(blob);
-        assert_eq!(urls, vec!["https://example.com/page", "http://rust-lang.org"]);
+        assert_eq!(
+            urls,
+            vec!["https://example.com/page", "http://rust-lang.org"]
+        );
     }
 
     #[test]

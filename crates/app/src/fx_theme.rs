@@ -70,8 +70,8 @@ struct FxColors {
 impl FxTheme {
     /// Loads a Firefox Color theme from a `.zip`/`.xpi` archive or raw `manifest.json`.
     pub fn load_from_path(path: &Path) -> Result<Self, String> {
-        let bytes = std::fs::read(path)
-            .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
+        let bytes =
+            std::fs::read(path).map_err(|e| format!("failed to read {}: {e}", path.display()))?;
         let is_json = path
             .extension()
             .and_then(|e| e.to_str())
@@ -153,7 +153,8 @@ impl FxTheme {
     #[must_use]
     pub fn is_dark(&self) -> bool {
         let sample = self.frame.or(self.toolbar).unwrap_or([24, 24, 28, 255]);
-        let luma = 0.2126 * sample[0] as f32 + 0.7152 * sample[1] as f32 + 0.0722 * sample[2] as f32;
+        let luma =
+            0.2126 * sample[0] as f32 + 0.7152 * sample[1] as f32 + 0.0722 * sample[2] as f32;
         luma < 140.0
     }
 
@@ -197,7 +198,11 @@ impl FxTheme {
             p.surface_elevated = to_c32(field);
         }
 
-        if let Some(fg) = self.toolbar_text.or(self.toolbar_field_text).or(self.sidebar_text) {
+        if let Some(fg) = self
+            .toolbar_text
+            .or(self.toolbar_field_text)
+            .or(self.sidebar_text)
+        {
             p.text_primary = to_c32(fg);
         }
 
@@ -208,7 +213,8 @@ impl FxTheme {
 
         if let Some(accent) = self.tab_line.or(self.tab_loading) {
             p.accent = to_c32(accent);
-            p.border_contrast = Color32::from_rgba_unmultiplied(accent[0], accent[1], accent[2], 130);
+            p.border_contrast =
+                Color32::from_rgba_unmultiplied(accent[0], accent[1], accent[2], 130);
         }
 
         if let Some(popup) = self.popup {

@@ -41,7 +41,11 @@ fn derive_key(password: &str, salt: &[u8], iters: u32) -> Result<Zeroizing<[u8; 
 
 /// Encrypts `plaintext` using `password` with a fresh random salt and 96-bit AES-256-GCM nonce.
 #[allow(dead_code)]
-pub fn seal_bytes(plaintext: &[u8], password: &str, kdf_iters: u32) -> Result<EncryptedVault, String> {
+pub fn seal_bytes(
+    plaintext: &[u8],
+    password: &str,
+    kdf_iters: u32,
+) -> Result<EncryptedVault, String> {
     if password.is_empty() {
         return Err("vault password must not be empty".to_owned());
     }

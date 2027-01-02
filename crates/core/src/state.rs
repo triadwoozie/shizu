@@ -146,7 +146,11 @@ impl BrowserState {
         if self.workspace_order.len() <= 1 || !self.workspaces.contains_key(&workspace_id) {
             return false;
         }
-        let Some(pos) = self.workspace_order.iter().position(|&id| id == workspace_id) else {
+        let Some(pos) = self
+            .workspace_order
+            .iter()
+            .position(|&id| id == workspace_id)
+        else {
             return false;
         };
         self.workspace_order.remove(pos);
@@ -240,7 +244,6 @@ impl BrowserState {
         true
     }
 
-
     /// Closes and removes `tab_id` from its workspace and any Essential binding.
     pub fn close_tab(&mut self, tab_id: TabId) -> Option<TabState> {
         let removed = self.tabs.remove(&tab_id)?;
@@ -295,7 +298,6 @@ impl BrowserState {
         }
         true
     }
-
 
     /// Activates an Essential slot: focuses its bound tab, or opens a new tab in the
     /// active workspace if unbound.
@@ -358,7 +360,11 @@ impl BrowserState {
     }
 
     /// Marks a workspace as exempt (or not) from automatic LRU tab discarding.
-    pub fn set_workspace_discard_exempt(&mut self, workspace_id: WorkspaceId, exempt: bool) -> bool {
+    pub fn set_workspace_discard_exempt(
+        &mut self,
+        workspace_id: WorkspaceId,
+        exempt: bool,
+    ) -> bool {
         let Some(ws) = self.workspaces.get_mut(&workspace_id) else {
             return false;
         };

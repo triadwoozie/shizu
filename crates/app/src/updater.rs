@@ -207,7 +207,11 @@ pub fn parse_latest_cef_linux64(json: &str) -> Option<(String, String)> {
             .is_some_and(|c| c.eq_ignore_ascii_case("stable"))
     })?;
     let cef_version = entry.get("cef_version")?.as_str()?;
-    let short_ver = cef_version.split('+').next().unwrap_or(cef_version).to_owned();
+    let short_ver = cef_version
+        .split('+')
+        .next()
+        .unwrap_or(cef_version)
+        .to_owned();
     let files = entry.get("files")?.as_array()?;
     let std_file = files
         .iter()

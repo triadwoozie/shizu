@@ -213,7 +213,9 @@ impl Palette {
                 .with_blur(config.window_blur)
                 .with_opacity(config.chrome_opacity_pct);
         if let Some(fx) = ctx.data(|d| {
-            d.get_temp::<std::sync::Arc<crate::fx_theme::FxTheme>>(egui::Id::unique("active_fx_theme"))
+            d.get_temp::<std::sync::Arc<crate::fx_theme::FxTheme>>(egui::Id::unique(
+                "active_fx_theme",
+            ))
         }) {
             // Allow the Firefox Color / header overlay to layer cleanly over Dynamic/Adaptive
             // gradients and built-in themes when adaptive_gradient is enabled.
@@ -222,7 +224,9 @@ impl Palette {
             }
         }
         if config.adaptive_gradient {
-            if let Some(rgb) = ctx.data(|d| d.get_temp::<[u8; 3]>(egui::Id::unique("adaptive_current_rgb"))) {
+            if let Some(rgb) =
+                ctx.data(|d| d.get_temp::<[u8; 3]>(egui::Id::unique("adaptive_current_rgb")))
+            {
                 let mut pal = base;
                 let alpha = pal.popover_bg.a();
                 pal.popover_bg = Color32::from_rgba_unmultiplied(
@@ -271,7 +275,9 @@ impl Palette {
     pub fn with_opacity(mut self, opacity_pct: u8) -> Self {
         let pct = opacity_pct.clamp(50, 100) as f32 / 100.0;
         self.clear_rgba[3] = (self.clear_rgba[3] * pct).clamp(0.45, 1.0);
-        let pop_a = (self.popover_bg.a() as f32 * pct).clamp(165.0, 255.0).round() as u8;
+        let pop_a = (self.popover_bg.a() as f32 * pct)
+            .clamp(165.0, 255.0)
+            .round() as u8;
         self.popover_bg = Color32::from_rgba_unmultiplied(
             self.popover_bg.r(),
             self.popover_bg.g(),
@@ -299,10 +305,26 @@ impl Palette {
         );
         self.sidebar_bg = base;
         self.viewport_bg = base;
-        self.popover_bg = Color32::from_rgb(self.popover_bg.r(), self.popover_bg.g(), self.popover_bg.b());
-        self.surface_elevated = Color32::from_rgb(self.surface_elevated.r(), self.surface_elevated.g(), self.surface_elevated.b());
-        self.surface_hover = Color32::from_rgb(self.surface_hover.r(), self.surface_hover.g(), self.surface_hover.b());
-        self.surface_active = Color32::from_rgb(self.surface_active.r(), self.surface_active.g(), self.surface_active.b());
+        self.popover_bg = Color32::from_rgb(
+            self.popover_bg.r(),
+            self.popover_bg.g(),
+            self.popover_bg.b(),
+        );
+        self.surface_elevated = Color32::from_rgb(
+            self.surface_elevated.r(),
+            self.surface_elevated.g(),
+            self.surface_elevated.b(),
+        );
+        self.surface_hover = Color32::from_rgb(
+            self.surface_hover.r(),
+            self.surface_hover.g(),
+            self.surface_hover.b(),
+        );
+        self.surface_active = Color32::from_rgb(
+            self.surface_active.r(),
+            self.surface_active.g(),
+            self.surface_active.b(),
+        );
         self
     }
 }
@@ -352,11 +374,7 @@ pub fn clamp_adaptive_rgb(rgb: [u8; 3], is_dark: bool) -> [f32; 3] {
 }
 
 /// Paints a smooth 3×3 adaptive gradient mesh using interpolated RGB floats.
-pub fn paint_adaptive_gradient(
-    ctx: &egui::Context,
-    grid_rgb: &[[f32; 3]; 9],
-    alpha_override: u8,
-) {
+pub fn paint_adaptive_gradient(ctx: &egui::Context, grid_rgb: &[[f32; 3]; 9], alpha_override: u8) {
     let rect = ctx.content_rect();
     if rect.width() < 2.0 || rect.height() < 2.0 {
         return;
@@ -560,34 +578,106 @@ pub fn paint_zen_gradient(ctx: &egui::Context, gradient: GradientTheme, alpha_ov
     let c = |r: u8, g: u8, b: u8| Color32::from_rgba_unmultiplied(r, g, b, alpha_override);
     let grid: [[Color32; 3]; 3] = match gradient {
         GradientTheme::WarmDusk => [
-            [c(0x4F, 0x45, 0x4C), c(0x52, 0x50, 0x62), c(0x47, 0x49, 0x5C)],
-            [c(0x5B, 0x3C, 0x30), c(0x70, 0x4A, 0x37), c(0x4F, 0x3E, 0x39)],
-            [c(0x31, 0x22, 0x21), c(0x3F, 0x2F, 0x2A), c(0x28, 0x24, 0x27)],
+            [
+                c(0x4F, 0x45, 0x4C),
+                c(0x52, 0x50, 0x62),
+                c(0x47, 0x49, 0x5C),
+            ],
+            [
+                c(0x5B, 0x3C, 0x30),
+                c(0x70, 0x4A, 0x37),
+                c(0x4F, 0x3E, 0x39),
+            ],
+            [
+                c(0x31, 0x22, 0x21),
+                c(0x3F, 0x2F, 0x2A),
+                c(0x28, 0x24, 0x27),
+            ],
         ],
         GradientTheme::SlateLavender => [
-            [c(0x76, 0x6E, 0x88), c(0x6D, 0x68, 0x80), c(0x66, 0x62, 0x7A)],
-            [c(0x6A, 0x64, 0x7A), c(0x78, 0x71, 0x89), c(0x62, 0x5D, 0x73)],
-            [c(0x55, 0x50, 0x65), c(0x5C, 0x56, 0x6B), c(0x4D, 0x48, 0x5B)],
+            [
+                c(0x76, 0x6E, 0x88),
+                c(0x6D, 0x68, 0x80),
+                c(0x66, 0x62, 0x7A),
+            ],
+            [
+                c(0x6A, 0x64, 0x7A),
+                c(0x78, 0x71, 0x89),
+                c(0x62, 0x5D, 0x73),
+            ],
+            [
+                c(0x55, 0x50, 0x65),
+                c(0x5C, 0x56, 0x6B),
+                c(0x4D, 0x48, 0x5B),
+            ],
         ],
         GradientTheme::NordFrost => [
-            [c(0x3F, 0x4D, 0x63), c(0x33, 0x3F, 0x52), c(0x27, 0x32, 0x43)],
-            [c(0x2E, 0x39, 0x4A), c(0x37, 0x45, 0x5A), c(0x23, 0x2D, 0x3C)],
-            [c(0x1D, 0x24, 0x30), c(0x24, 0x2D, 0x3B), c(0x18, 0x1E, 0x28)],
+            [
+                c(0x3F, 0x4D, 0x63),
+                c(0x33, 0x3F, 0x52),
+                c(0x27, 0x32, 0x43),
+            ],
+            [
+                c(0x2E, 0x39, 0x4A),
+                c(0x37, 0x45, 0x5A),
+                c(0x23, 0x2D, 0x3C),
+            ],
+            [
+                c(0x1D, 0x24, 0x30),
+                c(0x24, 0x2D, 0x3B),
+                c(0x18, 0x1E, 0x28),
+            ],
         ],
         GradientTheme::Moss => [
-            [c(0x42, 0x53, 0x49), c(0x35, 0x45, 0x3D), c(0x2A, 0x37, 0x31)],
-            [c(0x31, 0x40, 0x38), c(0x3B, 0x4B, 0x42), c(0x26, 0x32, 0x2C)],
-            [c(0x1E, 0x27, 0x23), c(0x25, 0x30, 0x2B), c(0x19, 0x21, 0x1D)],
+            [
+                c(0x42, 0x53, 0x49),
+                c(0x35, 0x45, 0x3D),
+                c(0x2A, 0x37, 0x31),
+            ],
+            [
+                c(0x31, 0x40, 0x38),
+                c(0x3B, 0x4B, 0x42),
+                c(0x26, 0x32, 0x2C),
+            ],
+            [
+                c(0x1E, 0x27, 0x23),
+                c(0x25, 0x30, 0x2B),
+                c(0x19, 0x21, 0x1D),
+            ],
         ],
         GradientTheme::Rosewood => [
-            [c(0x62, 0x42, 0x4D), c(0x50, 0x37, 0x43), c(0x3E, 0x2D, 0x38)],
-            [c(0x4C, 0x30, 0x3B), c(0x5A, 0x3A, 0x45), c(0x36, 0x25, 0x2E)],
-            [c(0x29, 0x1B, 0x21), c(0x32, 0x22, 0x29), c(0x22, 0x17, 0x1D)],
+            [
+                c(0x62, 0x42, 0x4D),
+                c(0x50, 0x37, 0x43),
+                c(0x3E, 0x2D, 0x38),
+            ],
+            [
+                c(0x4C, 0x30, 0x3B),
+                c(0x5A, 0x3A, 0x45),
+                c(0x36, 0x25, 0x2E),
+            ],
+            [
+                c(0x29, 0x1B, 0x21),
+                c(0x32, 0x22, 0x29),
+                c(0x22, 0x17, 0x1D),
+            ],
         ],
         GradientTheme::Obsidian => [
-            [c(0x26, 0x27, 0x30), c(0x1F, 0x20, 0x27), c(0x19, 0x1A, 0x20)],
-            [c(0x1C, 0x1D, 0x24), c(0x22, 0x23, 0x2B), c(0x16, 0x17, 0x1C)],
-            [c(0x11, 0x12, 0x16), c(0x14, 0x15, 0x1A), c(0x0E, 0x0F, 0x13)],
+            [
+                c(0x26, 0x27, 0x30),
+                c(0x1F, 0x20, 0x27),
+                c(0x19, 0x1A, 0x20),
+            ],
+            [
+                c(0x1C, 0x1D, 0x24),
+                c(0x22, 0x23, 0x2B),
+                c(0x16, 0x17, 0x1C),
+            ],
+            [
+                c(0x11, 0x12, 0x16),
+                c(0x14, 0x15, 0x1A),
+                c(0x0E, 0x0F, 0x13),
+            ],
         ],
         GradientTheme::None => unreachable!(),
     };
@@ -818,8 +908,8 @@ pub fn load_fonts_for_family(
         "C:\\Windows\\Fonts\\consola.ttf",
     ]);
 
-    let os_sans = read_gnome_interface_font("font-name")
-        .or_else(|| read_fc_match_font("sans-serif"));
+    let os_sans =
+        read_gnome_interface_font("font-name").or_else(|| read_fc_match_font("sans-serif"));
     let os_mono = read_gnome_interface_font("monospace-font-name")
         .or_else(|| read_fc_match_font("monospace"));
     let departure = find_departure_mono_bytes();
@@ -838,19 +928,22 @@ pub fn load_fonts_for_family(
             if m.is_none() {
                 warning = Some("Monospace font not found; using fallback font.".to_owned());
             }
-            m.or_else(|| departure.clone()).or_else(|| fallback_sans.clone())
+            m.or_else(|| departure.clone())
+                .or_else(|| fallback_sans.clone())
         }
         crate::config::UiFontFamily::DepartureMono => {
-            let d = departure.clone().or_else(|| read_fc_match_font("Departure Mono"));
+            let d = departure
+                .clone()
+                .or_else(|| read_fc_match_font("Departure Mono"));
             if d.is_none() {
                 warning = Some("Departure Mono not found on disk; using fallback font.".to_owned());
             }
-            d.or_else(|| os_mono.clone()).or_else(|| fallback_mono.clone()).or_else(|| fallback_sans.clone())
+            d.or_else(|| os_mono.clone())
+                .or_else(|| fallback_mono.clone())
+                .or_else(|| fallback_sans.clone())
         }
     };
-    let primary_mono = os_mono
-        .or(fallback_mono)
-        .or(departure);
+    let primary_mono = os_mono.or(fallback_mono).or(departure);
 
     load_font_bytes(ctx, primary_sans, primary_mono);
     ctx.data_mut(|d| {
@@ -860,11 +953,7 @@ pub fn load_fonts_for_family(
 }
 
 /// Registers explicit sans and mono font byte slices with `egui` (`default_fonts` off).
-pub fn load_font_bytes(
-    ctx: &egui::Context,
-    sans: Option<Vec<u8>>,
-    mono: Option<Vec<u8>>,
-) {
+pub fn load_font_bytes(ctx: &egui::Context, sans: Option<Vec<u8>>, mono: Option<Vec<u8>>) {
     let mut defs = FontDefinitions::empty();
 
     if let Some(bytes) = sans {
@@ -972,9 +1061,7 @@ fn read_first_existing(paths: &[&str]) -> Option<Vec<u8>> {
 /// Returns `true` if `bytes` is a variable CFF2 OpenType font (`OTTO` + `fvar`),
 /// which `egui 0.38.1` renders as `.notdef` tofu boxes.
 fn is_unsupported_variable_cff2(bytes: &[u8]) -> bool {
-    bytes.len() >= 12
-        && &bytes[0..4] == b"OTTO"
-        && bytes.windows(4).take(64).any(|w| w == b"fvar")
+    bytes.len() >= 12 && &bytes[0..4] == b"OTTO" && bytes.windows(4).take(64).any(|w| w == b"fvar")
 }
 
 #[cfg(unix)]

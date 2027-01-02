@@ -377,7 +377,8 @@ pub fn inline_autofill_for(typed: &str, suggestions: &[OmniboxSuggestion]) -> Op
         if cand_lower.starts_with(&q_lower) && candidate.len() > q.len() {
             // Preserve the user's exact typed prefix case + append the matched suffix
             if let Some(host_only) = candidate.split('/').next() {
-                if host_only.len() > q.len() && host_only.to_ascii_lowercase().starts_with(&q_lower) {
+                if host_only.len() > q.len() && host_only.to_ascii_lowercase().starts_with(&q_lower)
+                {
                     return Some(format!("{q}{}/", &host_only[q.len()..]));
                 }
             }
@@ -478,7 +479,10 @@ impl OmniboxState {
         custom_template: &str,
     ) {
         let ready = {
-            let mut guard = self.pending_remote.lock().unwrap_or_else(|e| e.into_inner());
+            let mut guard = self
+                .pending_remote
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             guard.take()
         };
         if let Some((res_gen, res_q, items)) = ready {
@@ -670,7 +674,10 @@ impl OmniboxState {
                 }
                 let encoded = encode_query(s);
                 let url = engine.search_url_with_template(&encoded, custom_template);
-                if !list.iter().any(|existing| existing.title.eq_ignore_ascii_case(s)) {
+                if !list
+                    .iter()
+                    .any(|existing| existing.title.eq_ignore_ascii_case(s))
+                {
                     list.push(OmniboxSuggestion {
                         kind: SuggestionKind::Search,
                         title: s.clone(),
@@ -792,12 +799,10 @@ pub fn show_omnibox_dropdown(
         .width()
         .max(260.0)
         .min((bounds.width() - 16.0).max(260.0));
-    let x = anchor_rect
-        .left()
-        .clamp(
-            bounds.left() + 8.0,
-            (bounds.right() - outer_w - 8.0).max(bounds.left() + 8.0),
-        );
+    let x = anchor_rect.left().clamp(
+        bounds.left() + 8.0,
+        (bounds.right() - outer_w - 8.0).max(bounds.left() + 8.0),
+    );
     let pos = pos2(x.round(), (anchor_rect.bottom() + slide_y).round());
     let bottom_rounding = CornerRadius {
         nw: 0,
@@ -835,7 +840,8 @@ pub fn show_omnibox_dropdown(
 
                     let mut activated = false;
                     // Hairline divider separating the attached input row from the suggestion list.
-                    let (div_rect, _) = ui.allocate_exact_size(Vec2::new(inner_w, 1.0), egui::Sense::hover());
+                    let (div_rect, _) =
+                        ui.allocate_exact_size(Vec2::new(inner_w, 1.0), egui::Sense::hover());
                     ui.painter().line_segment(
                         [
                             pos2(div_rect.left() + 4.0, div_rect.center().y),
@@ -894,7 +900,10 @@ pub fn show_omnibox_dropdown(
                         );
                         icons::paint(
                             ui,
-                            pos2((row_rect.left() + 14.0).round(), row_rect.center().y.round()),
+                            pos2(
+                                (row_rect.left() + 14.0).round(),
+                                row_rect.center().y.round(),
+                            ),
                             icon,
                             icon_tint,
                         );
@@ -916,7 +925,10 @@ pub fn show_omnibox_dropdown(
                             fade_color(p.text_primary),
                             max_w,
                         );
-                        if is_selected || item.kind == SuggestionKind::PrimaryAction || !item.display_url.is_empty() {
+                        if is_selected
+                            || item.kind == SuggestionKind::PrimaryAction
+                            || !item.display_url.is_empty()
+                        {
                             job.append(
                                 &format!("  —  {}", item.display_url),
                                 0.0,
@@ -932,13 +944,13 @@ pub fn show_omnibox_dropdown(
                             title_left.round(),
                             (row_rect.center().y - galley.size().y * 0.5).round(),
                         );
-                        ui.painter()
-                            .with_clip_rect(title_clip)
-                            .galley(title_pos, galley, fade_color(p.text_primary));
+                        ui.painter().with_clip_rect(title_clip).galley(
+                            title_pos,
+                            galley,
+                            fade_color(p.text_primary),
+                        );
 
-                        if !activated
-                            && (resp.clicked() || resp.is_pointer_button_down_on())
-                        {
+                        if !activated && (resp.clicked() || resp.is_pointer_button_down_on()) {
                             activated = true;
                             match item.kind {
                                 SuggestionKind::OpenTab(tab_id) => {
@@ -950,7 +962,9 @@ pub fn show_omnibox_dropdown(
                                 }
                             }
                             omnibox.reset();
-                            ui.ctx().memory_mut(|m| m.surrender_focus(egui::Id::unique("compact_url_pill")));
+                            ui.ctx().memory_mut(|m| {
+                                m.surrender_focus(egui::Id::unique("compact_url_pill"))
+                            });
                         }
                     }
                 });

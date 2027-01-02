@@ -82,23 +82,26 @@ fn synth_sweep(f_start: f32, f_end: f32, secs: f32, gain: f32) -> Vec<f32> {
     out
 }
 
-fn synth_explosion(secs: f32, gain: f32) -> Vec<f32> {
-    let n = (SAMPLE_RATE as f32 * secs) as usize;
+fn synth_explosion(secs: f32, _gain: f32) -> Vec<f32> {
+    // Punchy, softer low-pitched retro thud decay with smoothed noise burst (no harsh buzz).
+    let n = (SAMPLE_RATE as f32 * secs.max(0.22)) as usize;
     let mut out = Vec::with_capacity(n);
     let mut lfsr: u32 = 0xACE1;
     let mut phase = 0.0f32;
+    let mut lp = 0.0f32;
     for i in 0..n {
         let t = i as f32 / n.max(1) as f32;
-        if i % 6 == 0 {
+        if i % 10 == 0 {
             let bit = ((lfsr >> 0) ^ (lfsr >> 2) ^ (lfsr >> 3) ^ (lfsr >> 5)) & 1;
             lfsr = (lfsr >> 1) | (bit << 15);
         }
-        let noise = if (lfsr & 1) == 1 { 1.0 } else { -1.0 };
-        let rumble_freq = 140.0 * (1.0 - t * 0.6);
-        phase = (phase + rumble_freq / SAMPLE_RATE as f32) % 1.0;
-        let sq = if phase < 0.5 { 1.0 } else { -1.0 };
-        let env = (1.0 - t).powf(1.4);
-        out.push((noise * 0.6 + sq * 0.4) * gain * env);
+        let raw_noise = if (lfsr & 1) == 1 { 1.0 } else { -1.0 };
+        lp = lp * 0.82 + raw_noise * 0.18;
+        let sweep_freq = 115.0 * (1.0 - t * 0.68).max(0.28);
+        phase = (phase + sweep_freq / SAMPLE_RATE as f32) % 1.0;
+        let thud = (phase * std::f32::consts::TAU).sin();
+        let env = (1.0 - t).powf(2.1);
+        out.push((thud * 0.65 + lp * 0.35) * 0.11 * env);
     }
     out
 }

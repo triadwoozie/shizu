@@ -90,7 +90,10 @@ pub fn pick_save_file(title: &str, default_path: &str) -> Option<String> {
     let script = format!(
         "POSIX path of (choose file name with prompt \"{prompt}\" default name \"{escaped_name}\")"
     );
-    let out = Command::new("osascript").args(["-e", &script]).output().ok()?;
+    let out = Command::new("osascript")
+        .args(["-e", &script])
+        .output()
+        .ok()?;
     if !out.status.success() {
         return None;
     }
@@ -108,7 +111,10 @@ pub fn pick_folder(title: &str, _default_path: &str) -> Option<String> {
         title
     });
     let script = format!("POSIX path of (choose folder with prompt \"{prompt}\")");
-    let out = Command::new("osascript").args(["-e", &script]).output().ok()?;
+    let out = Command::new("osascript")
+        .args(["-e", &script])
+        .output()
+        .ok()?;
     if !out.status.success() {
         return None;
     }

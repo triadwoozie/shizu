@@ -697,18 +697,20 @@ impl ExtensionManifestInfo {
 /// Minimal zero-dependency SHA-256 implementation for Chromium extension ID derivation.
 pub(crate) fn sha256_bytes(data: &[u8]) -> [u8; 32] {
     const K: [u32; 64] = [
-        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+        0xc67178f2,
     ];
     let mut h: [u32; 8] = [
-        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
-        0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
     ];
     let bit_len = (data.len() as u64).wrapping_mul(8);
     let mut msg = data.to_vec();
@@ -731,13 +733,20 @@ pub(crate) fn sha256_bytes(data: &[u8]) -> [u8; 32] {
         for i in 16..64 {
             let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
             let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
         }
         let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
         for i in 0..64 {
             let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
             let ch = (e & f) ^ ((!e) & g);
-            let temp1 = hh.wrapping_add(s1).wrapping_add(ch).wrapping_add(K[i]).wrapping_add(w[i]);
+            let temp1 = hh
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(K[i])
+                .wrapping_add(w[i]);
             let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
             let maj = (a & b) ^ (a & c) ^ (b & c);
             let temp2 = s0.wrapping_add(maj);
@@ -777,10 +786,7 @@ fn decode_base64_key(input: &str) -> Option<Vec<u8>> {
             _ => None,
         }
     }
-    let cleaned: Vec<u8> = input
-        .bytes()
-        .filter(|b| !b.is_ascii_whitespace())
-        .collect();
+    let cleaned: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
     if cleaned.is_empty() || cleaned.len() % 4 != 0 {
         return None;
     }
@@ -894,7 +900,10 @@ pub fn read_extension_manifest(dir_path: &str) -> ExtensionManifestInfo {
     let default_popup = val
         .get("action")
         .and_then(|a| a.get("default_popup"))
-        .or_else(|| val.get("browser_action").and_then(|a| a.get("default_popup")))
+        .or_else(|| {
+            val.get("browser_action")
+                .and_then(|a| a.get("default_popup"))
+        })
         .and_then(|v| v.as_str())
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -910,7 +919,9 @@ pub fn read_extension_manifest(dir_path: &str) -> ExtensionManifestInfo {
     let extension_id = Some(compute_chromium_extension_id(dir_path, &val));
     let icon_path = parse_extension_icon_rel_path(&val).and_then(|rel| {
         let candidate = std::path::Path::new(dir_path).join(rel);
-        candidate.is_file().then(|| candidate.to_string_lossy().into_owned())
+        candidate
+            .is_file()
+            .then(|| candidate.to_string_lossy().into_owned())
     });
     ExtensionManifestInfo {
         name,
@@ -935,7 +946,8 @@ pub fn extract_webstore_extension_id(input: &str) -> Option<String> {
     if trimmed.is_empty() {
         return None;
     }
-    let is_ext_id = |s: &str| s.len() == 32 && s.bytes().all(|b| matches!(b, b'a'..=b'p' | b'A'..=b'P'));
+    let is_ext_id =
+        |s: &str| s.len() == 32 && s.bytes().all(|b| matches!(b, b'a'..=b'p' | b'A'..=b'P'));
     if is_ext_id(trimmed) {
         return Some(trimmed.to_ascii_lowercase());
     }
@@ -974,15 +986,18 @@ pub fn parse_crx_zip_offset(bytes: &[u8]) -> Result<usize, String> {
         let version = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
         match version {
             2 => {
-                let pub_len = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize;
-                let sig_len = u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) as usize;
+                let pub_len =
+                    u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize;
+                let sig_len =
+                    u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) as usize;
                 16usize
                     .checked_add(pub_len)
                     .and_then(|v| v.checked_add(sig_len))
                     .ok_or_else(|| "CRX2 header overflow".to_owned())?
             }
             3 => {
-                let hdr_len = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize;
+                let hdr_len =
+                    u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize;
                 12usize
                     .checked_add(hdr_len)
                     .ok_or_else(|| "CRX3 header overflow".to_owned())?
@@ -1000,7 +1015,10 @@ pub fn parse_crx_zip_offset(bytes: &[u8]) -> Result<usize, String> {
     }
     // Fallback scan within the first 64 KiB for a ZIP local file header.
     let scan_end = bytes.len().min(65_536);
-    if let Some(pos) = bytes[..scan_end].windows(4).position(|w| w == b"PK\x03\x04") {
+    if let Some(pos) = bytes[..scan_end]
+        .windows(4)
+        .position(|w| w == b"PK\x03\x04")
+    {
         return Ok(pos);
     }
     Err("Could not locate ZIP payload inside CRX archive".to_owned())
@@ -1008,7 +1026,9 @@ pub fn parse_crx_zip_offset(bytes: &[u8]) -> Result<usize, String> {
 
 /// Downloads a Chrome Web Store `.crx`, unpacks it into `<profile>/extensions/<id>/`,
 /// validates `manifest.json` (requiring MV3 for CEF 158), and returns `(dir_path, info)`.
-pub fn install_crx_from_webstore(id_or_url: &str) -> Result<(String, ExtensionManifestInfo), String> {
+pub fn install_crx_from_webstore(
+    id_or_url: &str,
+) -> Result<(String, ExtensionManifestInfo), String> {
     let ext_id = extract_webstore_extension_id(id_or_url)
         .ok_or_else(|| "Invalid Chrome Web Store URL or 32-character extension ID".to_owned())?;
 
@@ -1046,8 +1066,7 @@ pub fn install_crx_from_webstore(id_or_url: &str) -> Result<(String, ExtensionMa
         .map_err(|e| format!("Failed to create {}: {e}", dest_dir.display()))?;
 
     let tmp_zip = std::env::temp_dir().join(format!("shizu-ext-{ext_id}.zip"));
-    std::fs::write(&tmp_zip, zip_slice)
-        .map_err(|e| format!("Failed to write temp zip: {e}"))?;
+    std::fs::write(&tmp_zip, zip_slice).map_err(|e| format!("Failed to write temp zip: {e}"))?;
 
     let unpack_res = unpack_zip_to_dir(&tmp_zip, &dest_dir);
     let _ = std::fs::remove_file(&tmp_zip);
@@ -1263,7 +1282,100 @@ pub struct ChromeSticker {
     pub opacity_pct: u8,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// Network proxy routing mode for CEF.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ProxyMode {
+    #[default]
+    System,
+    Custom,
+    Tor,
+}
+
+impl ProxyMode {
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::System => "System",
+            Self::Custom => "Custom Proxy",
+            Self::Tor => "Tor (127.0.0.1:9050)",
+        }
+    }
+}
+
+#[cfg_attr(not(any(feature = "cef", test)), allow(dead_code))]
+pub const TOR_PROXY_ADDR: &str = "socks5://127.0.0.1:9050";
+
+/// Normalizes a user-entered proxy string so CEF accepts host:port or full schemes.
+#[cfg_attr(not(any(feature = "cef", test)), allow(dead_code))]
+#[must_use]
+pub fn normalize_proxy_address(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if trimmed.contains("://") {
+        trimmed.to_owned()
+    } else {
+        format!("socks5://{trimmed}")
+    }
+}
+
+/// Builds CEF command-line `(switch, value)` pairs for the active proxy mode.
+/// Adds `host-resolver-rules` for SOCKS5/Tor so DNS queries do not leak locally.
+#[cfg_attr(not(any(feature = "cef", test)), allow(dead_code))]
+#[must_use]
+pub fn format_proxy_cli_args(mode: ProxyMode, custom_addr: &str) -> Vec<(String, String)> {
+    match mode {
+        ProxyMode::System => Vec::new(),
+        ProxyMode::Tor => vec![
+            ("proxy-server".to_owned(), TOR_PROXY_ADDR.to_owned()),
+            (
+                "host-resolver-rules".to_owned(),
+                "MAP * ~NOTFOUND , EXCLUDE 127.0.0.1".to_owned(),
+            ),
+        ],
+        ProxyMode::Custom => {
+            let norm = normalize_proxy_address(custom_addr);
+            if norm.is_empty() {
+                return Vec::new();
+            }
+            let mut args = vec![("proxy-server".to_owned(), norm.clone())];
+            let lower = norm.to_ascii_lowercase();
+            if lower.starts_with("socks5://") || lower.starts_with("socks5h://") {
+                args.push((
+                    "host-resolver-rules".to_owned(),
+                    "MAP * ~NOTFOUND , EXCLUDE 127.0.0.1".to_owned(),
+                ));
+            }
+            args
+        }
+    }
+}
+
+/// Fast non-fatal probe checking whether a local Tor SOCKS5 daemon is listening on `127.0.0.1:9050`.
+#[must_use]
+pub fn is_tor_daemon_listening() -> bool {
+    use std::net::{SocketAddr, TcpStream};
+    use std::time::Duration;
+    let addr = SocketAddr::from(([127, 0, 0, 1], 9050));
+    TcpStream::connect_timeout(&addr, Duration::from_millis(180)).is_ok()
+}
+
+fn default_ui_scale() -> f32 {
+    1.0
+}
+
+/// Clamps global UI scale factor to `0.75..=2.0`, falling back to `1.0` for non-finite values.
+#[must_use]
+pub fn clamp_ui_scale(scale: f32) -> f32 {
+    if scale.is_finite() {
+        scale.clamp(0.75, 2.0)
+    } else {
+        1.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UiConfig {
     pub theme: ThemeMode,
@@ -1305,6 +1417,8 @@ pub struct UiConfig {
     pub ui_font_family: UiFontFamily,
     #[serde(default = "default_ui_font_size_px")]
     pub ui_font_size_px: u8,
+    #[serde(default = "default_ui_scale")]
+    pub ui_scale: f32,
     #[serde(default)]
     pub ui_density: UiDensity,
     pub window_controls_position: WindowControlsPosition,
@@ -1329,6 +1443,12 @@ pub struct UiConfig {
     pub strict_site_isolation: bool,
     pub custom_download_dir: String,
     pub ask_where_to_save: bool,
+    #[serde(default = "default_true_flag")]
+    pub parallel_downloads: bool,
+    #[serde(default)]
+    pub proxy_mode: ProxyMode,
+    #[serde(default)]
+    pub proxy_address: String,
     pub hardware_accel: bool,
     pub experimental_webgpu: bool,
     pub ozone_platform: OzonePlatform,
@@ -1387,6 +1507,7 @@ impl Default for UiConfig {
             chrome_opacity_pct: 94,
             ui_font_family: UiFontFamily::SystemDefault,
             ui_font_size_px: 13,
+            ui_scale: 1.0,
             ui_density: UiDensity::Normal,
             window_controls_position: WindowControlsPosition::Right,
             window_controls_style: WindowControlsStyle::Standard,
@@ -1410,6 +1531,9 @@ impl Default for UiConfig {
             strict_site_isolation: false,
             custom_download_dir: String::new(),
             ask_where_to_save: false,
+            parallel_downloads: true,
+            proxy_mode: ProxyMode::System,
+            proxy_address: String::new(),
             hardware_accel: true,
             experimental_webgpu: true,
             ozone_platform: OzonePlatform::Auto,
@@ -1480,7 +1604,12 @@ impl UiConfig {
     }
 
     /// Saves a per-origin permission decision.
-    pub fn set_site_permission(&mut self, origin: &str, perm_key: &str, decision: PermissionDecision) {
+    pub fn set_site_permission(
+        &mut self,
+        origin: &str,
+        perm_key: &str,
+        decision: PermissionDecision,
+    ) {
         if origin.is_empty() || perm_key.is_empty() {
             return;
         }

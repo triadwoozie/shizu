@@ -150,7 +150,11 @@ fn build_entries(
     // Workspaces
     for ws in state.workspaces() {
         let (live, total) = state.workspace_tab_counts(ws.id);
-        let exempt = if ws.exempt_from_discard { " · kept" } else { "" };
+        let exempt = if ws.exempt_from_discard {
+            " · kept"
+        } else {
+            ""
+        };
         if let Some(sc) = if q.is_empty() {
             Some(0)
         } else {
@@ -175,7 +179,12 @@ fn build_entries(
         .is_some_and(|w| w.exempt_from_discard);
 
     let static_actions: Vec<(&'static str, String, String, UiAction)> = vec![
-        ("ACT", "New Tab".to_owned(), format!("{PRIMARY_MODIFIER_NAME}+T"), UiAction::NewTab),
+        (
+            "ACT",
+            "New Tab".to_owned(),
+            format!("{PRIMARY_MODIFIER_NAME}+T"),
+            UiAction::NewTab,
+        ),
         (
             "ACT",
             "Reopen Closed Tab".to_owned(),
@@ -351,7 +360,11 @@ fn build_entries(
 
     // Recently closed tabs (newest first, up to 10)
     for (idx, (_, title, url)) in recently_closed.iter().enumerate().rev().take(10) {
-        let label_ref = if title.is_empty() { url.as_str() } else { title.as_str() };
+        let label_ref = if title.is_empty() {
+            url.as_str()
+        } else {
+            title.as_str()
+        };
         if let Some(sc) = score_pair(label_ref, url.as_str()) {
             scored.push((
                 sc - 5,
@@ -368,7 +381,11 @@ fn build_entries(
     if !q.is_empty() {
         scored.sort_by(|a, b| b.0.cmp(&a.0));
     }
-    scored.into_iter().take(MAX_ENTRIES).map(|(_, e)| e).collect()
+    scored
+        .into_iter()
+        .take(MAX_ENTRIES)
+        .map(|(_, e)| e)
+        .collect()
 }
 
 /// Renders the centered command palette modal if `palette.open` is `true`.
@@ -474,8 +491,11 @@ pub fn show_command_palette(
                                 palette.selected = idx;
                             }
                             if fill != egui::Color32::TRANSPARENT {
-                                ui.painter()
-                                    .rect_filled(row_rect, CornerRadius::same(CHROME_RADIUS), fill);
+                                ui.painter().rect_filled(
+                                    row_rect,
+                                    CornerRadius::same(CHROME_RADIUS),
+                                    fill,
+                                );
                             }
                             let inner = row_rect.shrink2(egui::vec2(8.0, 0.0));
                             ui.scope_builder(
@@ -483,28 +503,21 @@ pub fn show_command_palette(
                                     .max_rect(inner)
                                     .layout(Layout::left_to_right(Align::Center)),
                                 |ui| {
-                                    ui.label(
-                                        RichText::new(entry.kind)
-                                            .size(9.5)
-                                            .color(p.accent),
-                                    );
+                                    ui.label(RichText::new(entry.kind).size(9.5).color(p.accent));
                                     ui.add_space(6.0);
                                     ui.label(
                                         RichText::new(&entry.label)
                                             .size(12.0)
                                             .color(p.text_primary),
                                     );
-                                    ui.with_layout(
-                                        Layout::right_to_left(Align::Center),
-                                        |ui| {
-                                            let detail = truncate_ellipsis(&entry.detail, 30);
-                                            ui.label(
-                                                RichText::new(detail.as_ref())
-                                                    .size(10.0)
-                                                    .color(p.text_secondary),
-                                            );
-                                        },
-                                    );
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        let detail = truncate_ellipsis(&entry.detail, 30);
+                                        ui.label(
+                                            RichText::new(detail.as_ref())
+                                                .size(10.0)
+                                                .color(p.text_secondary),
+                                        );
+                                    });
                                 },
                             );
                             if row_resp.clicked() {

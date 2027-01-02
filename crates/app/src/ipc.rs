@@ -140,7 +140,10 @@ mod tests {
         assert_eq!(validate_ipc_url("--remote-debugging-port=9222"), None);
         assert_eq!(validate_ipc_url("https://example.com/\x00evil"), None);
         assert_eq!(
-            validate_ipc_url(&format!("https://example.com/{}", "a".repeat(MAX_IPC_URL_BYTES))),
+            validate_ipc_url(&format!(
+                "https://example.com/{}",
+                "a".repeat(MAX_IPC_URL_BYTES)
+            )),
             None
         );
     }
@@ -159,7 +162,10 @@ mod tests {
         let server = IpcServer::bind(sock.clone(), || {}).expect("bind ipc");
         assert!(try_forward_to_existing(&sock, "https://rust-lang.org"));
         std::thread::sleep(std::time::Duration::from_millis(50));
-        assert_eq!(server.drain_urls(), vec!["https://rust-lang.org".to_owned()]);
+        assert_eq!(
+            server.drain_urls(),
+            vec!["https://rust-lang.org".to_owned()]
+        );
         drop(server);
         assert!(!sock.exists());
     }

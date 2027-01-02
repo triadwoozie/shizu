@@ -60,7 +60,8 @@ impl FaviconCache {
                 self.entries.insert(host, FaviconEntry::Loaded(tex));
             } else {
                 // Negative-cache failed/404 favicons so we never retry every frame.
-                self.entries.insert(host, FaviconEntry::Failed(Instant::now()));
+                self.entries
+                    .insert(host, FaviconEntry::Failed(Instant::now()));
             }
         }
     }
@@ -78,11 +79,7 @@ impl FaviconCache {
     #[must_use]
     pub fn select_ordered_icon_urls(icon_urls: &[String]) -> Vec<String> {
         let rank = |u: &str| -> u8 {
-            let path = u
-                .split(['?', '#'])
-                .next()
-                .unwrap_or(u)
-                .to_ascii_lowercase();
+            let path = u.split(['?', '#']).next().unwrap_or(u).to_ascii_lowercase();
             if path.ends_with(".png") {
                 0
             } else if path.ends_with(".ico") {
@@ -139,10 +136,8 @@ impl FaviconCache {
         };
         let cache_path = self.dir.join(format!("{}.rgba", sanitize_host(&norm_host)));
         let _ = std::fs::write(&cache_path, &rgba16);
-        let img = ColorImage::from_rgba_unmultiplied(
-            [ICON_SIZE as usize, ICON_SIZE as usize],
-            &rgba16,
-        );
+        let img =
+            ColorImage::from_rgba_unmultiplied([ICON_SIZE as usize, ICON_SIZE as usize], &rgba16);
         let tex = ctx.load_texture(format!("fav_{norm_host}"), img, TextureOptions::LINEAR);
         self.entries.insert(norm_host, FaviconEntry::Loaded(tex));
     }
@@ -206,7 +201,8 @@ impl FaviconCache {
                 .insert(norm_host, FaviconEntry::Failed(Instant::now()));
             return None;
         }
-        self.entries.insert(norm_host.clone(), FaviconEntry::InFlight);
+        self.entries
+            .insert(norm_host.clone(), FaviconEntry::InFlight);
 
         let host_owned = norm_host;
         let pending = Arc::clone(&self.pending);
@@ -286,7 +282,11 @@ fn decode_to_rgba16(bytes: &[u8]) -> Option<Vec<u8>> {
             if off + 16 > bytes.len() {
                 break;
             }
-            let w = if bytes[off] == 0 { 256 } else { bytes[off] as u32 };
+            let w = if bytes[off] == 0 {
+                256
+            } else {
+                bytes[off] as u32
+            };
             let size = u32::from_le_bytes(bytes[off + 8..off + 12].try_into().ok()?) as usize;
             let data_off = u32::from_le_bytes(bytes[off + 12..off + 16].try_into().ok()?) as usize;
             if data_off + size <= bytes.len() {

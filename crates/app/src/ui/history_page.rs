@@ -146,7 +146,8 @@ pub(crate) fn show_history_page(
                                 Vec2::new(ui.available_width(), 34.0),
                                 Sense::hover(),
                             );
-                            ui.painter().rect_filled(hr, CornerRadius::same(8), p.surface_active);
+                            ui.painter()
+                                .rect_filled(hr, CornerRadius::same(8), p.surface_active);
                             icons::paint_sized(
                                 ui.painter(),
                                 pos2(hr.left() + 18.0, hr.center().y),
@@ -169,8 +170,11 @@ pub(crate) fn show_history_page(
                                 Sense::click(),
                             );
                             if dresp.hovered() {
-                                ui.painter()
-                                    .rect_filled(dr, CornerRadius::same(8), p.surface_hover);
+                                ui.painter().rect_filled(
+                                    dr,
+                                    CornerRadius::same(8),
+                                    p.surface_hover,
+                                );
                             }
                             let dfg = if dresp.hovered() {
                                 p.text_primary
@@ -198,10 +202,7 @@ pub(crate) fn show_history_page(
                                 13.0,
                                 p.text_discarded,
                             );
-                            if dresp
-                                .on_hover_text("Clear browsing history")
-                                .clicked()
-                            {
+                            if dresp.on_hover_text("Clear browsing history").clicked() {
                                 page_state.history_selected.clear();
                                 page_state.history_menu_for = None;
                                 actions.push(UiAction::ClearHistory);
@@ -213,7 +214,10 @@ pub(crate) fn show_history_page(
             // Vertical divider between rail and cards
             let div_x = body_rect.left() + rail_w;
             ui.painter().line_segment(
-                [pos2(div_x, body_rect.top()), pos2(div_x, body_rect.bottom())],
+                [
+                    pos2(div_x, body_rect.top()),
+                    pos2(div_x, body_rect.bottom()),
+                ],
                 Stroke::new(1.0, p.border),
             );
 
@@ -329,12 +333,7 @@ pub(crate) fn show_history_page(
                                                 // Entry rows
                                                 for (orig_idx, entry) in entries {
                                                     show_history_entry_row(
-                                                        ui,
-                                                        p,
-                                                        orig_idx,
-                                                        entry,
-                                                        page_state,
-                                                        actions,
+                                                        ui, p, orig_idx, entry, page_state, actions,
                                                     );
                                                 }
                                             });
@@ -382,7 +381,11 @@ fn show_history_entry_row(
     ui.painter().rect(
         cb_r,
         CornerRadius::same(3),
-        if checked { p.accent } else { Color32::TRANSPARENT },
+        if checked {
+            p.accent
+        } else {
+            Color32::TRANSPARENT
+        },
         Stroke::new(
             1.4,
             if checked {
@@ -416,7 +419,11 @@ fn show_history_entry_row(
     ui.painter().text(
         pos2(cb_r.right() + 14.0, row_r.center().y),
         Align2::LEFT_CENTER,
-        if time_str.is_empty() { "—" } else { &time_str },
+        if time_str.is_empty() {
+            "—"
+        } else {
+            &time_str
+        },
         FontId::proportional(11.5),
         p.text_secondary,
     );
@@ -475,7 +482,10 @@ fn show_history_entry_row(
     };
     let max_title = 44;
     if title_disp.chars().count() > max_title {
-        title_disp = format!("{}...", title_disp.chars().take(max_title - 3).collect::<String>());
+        title_disp = format!(
+            "{}...",
+            title_disp.chars().take(max_title - 3).collect::<String>()
+        );
     }
     let link_r = Rect::from_min_max(
         pos2(text_left, row_r.top()),
@@ -539,5 +549,3 @@ fn show_history_entry_row(
         ui.add_space(4.0);
     }
 }
-
-

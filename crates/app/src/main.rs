@@ -1,12 +1,13 @@
 //! Reactive `egui` 0.38.1 browser shell using direct `winit` + `egui-wgpu` (no `eframe`).
 
-#[cfg(feature = "cef")]
-mod cef_host;
-#[cfg(all(feature = "cef", target_os = "linux"))]
-mod dmabuf;
 mod autocomplete;
 mod backup;
+#[cfg(feature = "cef")]
+mod cef_host;
 mod config;
+#[cfg(all(feature = "cef", target_os = "linux"))]
+mod dmabuf;
+mod downloads;
 mod favicons;
 mod fx_theme;
 mod importer;
@@ -18,6 +19,7 @@ mod storage;
 #[cfg(test)]
 mod tests;
 mod theme;
+mod translate;
 mod ui;
 mod updater;
 mod vault;
@@ -25,8 +27,9 @@ mod vault;
 use session::{
     active_tab_url, clean_initial_state_for_window, default_new_tab_title, display_title_from_url,
     internal_title, normalize_or_search_url, reopen_closed_tab_or_session,
-    restore_state_from_snapshot, should_auto_restore_on_crash, should_use_session_persistence,
-    snapshot_from_state, snapshot_from_state_with_clean_exit, snapshot_has_restorable_tabs,
+    restore_groups_from_snapshot, restore_state_from_snapshot, should_auto_restore_on_crash,
+    should_use_session_persistence, snapshot_from_state, snapshot_from_state_with_clean_exit,
+    snapshot_from_state_with_groups, snapshot_has_restorable_tabs,
 };
 #[cfg(test)]
 use session::{clean_initial_state, parse_search_bang};
@@ -45,14 +48,16 @@ use egui_wgpu::winit::Painter;
 use egui_wgpu::{wgpu, RendererOptions};
 use egui_winit::winit::application::ApplicationHandler;
 use egui_winit::winit::dpi::LogicalSize;
+#[cfg(feature = "cef")]
+use egui_winit::winit::event::Ime;
 use egui_winit::winit::event::{
     DeviceEvent, DeviceId, ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent,
 };
 use egui_winit::winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use egui_winit::winit::keyboard::{Key, ModifiersState, NamedKey};
-#[cfg(feature = "cef")]
-use egui_winit::winit::event::Ime;
-use egui_winit::winit::window::{CursorGrabMode, Fullscreen, Icon, Window, WindowAttributes, WindowId};
+use egui_winit::winit::window::{
+    CursorGrabMode, Fullscreen, Icon, Window, WindowAttributes, WindowId,
+};
 
 #[cfg(feature = "cef")]
 use cef_host::{
@@ -72,8 +77,7 @@ use retro_audio::RetroAudio;
 use storage::{
     load_bookmarks, load_downloads, load_history, load_profiles, load_session, load_settings,
     now_unix_secs, sanitize_profile_id, save_bookmarks, save_downloads, save_history,
-    save_profiles, save_session, save_settings, Bookmark, DownloadEntry, HistoryEntry,
-    ProfileInfo,
+    save_profiles, save_session, save_settings, Bookmark, DownloadEntry, HistoryEntry, ProfileInfo,
 };
 #[cfg(feature = "cef")]
 use theme::clamp_adaptive_rgb;
@@ -90,8 +94,8 @@ use ui::viewport::{
     show_viewport,
 };
 use ui::{
-    AuthPromptPopup, CertErrorPopup, ClosingTabAnim, ContextMenuPopup, FindBarState,
-    JsDialogPopup, PermissionPromptPopup, SidebarAnimState, UiAction,
+    AuthPromptPopup, CertErrorPopup, ClosingTabAnim, ContextMenuPopup, FindBarState, JsDialogPopup,
+    PermissionPromptPopup, SidebarAnimState, UiAction,
 };
 
 #[cfg(feature = "cef")]
@@ -168,6 +172,14 @@ fn parse_cli_options() -> CliLaunchOptions {
             "--open-site-info" => opts.open_site_info = true,
             "--open-scratchpad" => opts.open_scratchpad = true,
             "--incognito" => opts.incognito = true,
+            "--tor" => {
+                opts.incognito = true;
+                if opts.cache_dir.is_none() {
+                    opts.cache_dir = Some(
+                        std::env::temp_dir().join(format!("shizu-tor-{}", std::process::id())),
+                    );
+                }
+            }
             "--cache-dir" => {
                 if let Some(p) = args.next() {
                     opts.cache_dir = Some(PathBuf::from(p));
@@ -305,6 +317,8 @@ struct BrowserApp {
     #[cfg(feature = "cef")]
     cef_texture: Option<NativeOsrTexture>,
     #[cfg(feature = "cef")]
+    cef_secondary_texture: Option<NativeOsrTexture>,
+    #[cfg(feature = "cef")]
     cef_host: Option<CefHost>,
     #[cfg(feature = "cef")]
     dmabuf_enabled: bool,
@@ -439,6 +453,7 @@ impl BrowserApp {
         }
         let _ = theme::load_fonts_for_family(&egui_ctx, config.ui_font_family);
         theme::apply_ui_font_scale(&egui_ctx, config.ui_font_family, config.ui_font_size_px);
+        egui_ctx.set_zoom_factor(config::clamp_ui_scale(config.ui_scale));
         if let Some(show_bm) = cli.bookmarks_bar {
             config.show_bookmarks_bar = show_bm;
             config.bookmarks_bar_mode = if show_bm {
@@ -458,6 +473,7 @@ impl BrowserApp {
         });
         let prev_session = if use_session { load_session() } else { None };
         let mut last_closed_session: Option<storage::SessionSnapshot> = None;
+        let mut restored_groups: (Vec<ui::TabGroup>, u64) = (Vec::new(), 0);
         let mut state = if !use_session {
             // Incognito and secondary windows always start with one blank tab
             // without restoring or overwriting the primary window's session.json.
@@ -468,7 +484,10 @@ impl BrowserApp {
         {
             // Previous run ended uncleanly (crash/kill): auto-restore saved tabs once
             // and immediately mark clean_exit = false on disk while running.
-            restore_state_from_snapshot(prev_session.expect("checked is_some_and"))
+            let snap = prev_session.expect("checked is_some_and");
+            let restored = restore_state_from_snapshot(snap.clone());
+            restored_groups = restore_groups_from_snapshot(&restored, &snap);
+            restored
         } else {
             match config.startup_behavior {
                 StartupBehavior::NewTab => {
@@ -483,7 +502,8 @@ impl BrowserApp {
                     }
                     let mut s = BrowserState::new("Workspace 1");
                     if !config.startup_url.trim().is_empty() {
-                        let url = normalize_or_search_url(&config.startup_url, config.search_engine);
+                        let url =
+                            normalize_or_search_url(&config.startup_url, config.search_engine);
                         let title = display_title_from_url(&url);
                         let ws = s.active_workspace_id();
                         s.open_tab(ws, title, url, true);
@@ -496,7 +516,9 @@ impl BrowserApp {
                 StartupBehavior::RestoreSession => match prev_session {
                     Some(snap) => {
                         if !snap.workspaces.is_empty() {
-                            restore_state_from_snapshot(snap)
+                            let restored = restore_state_from_snapshot(snap.clone());
+                            restored_groups = restore_groups_from_snapshot(&restored, &snap);
+                            restored
                         } else {
                             clean_initial_state_for_window(is_incognito)
                         }
@@ -583,7 +605,11 @@ impl BrowserApp {
         let url_draft = cli.query.unwrap_or_else(|| active_tab_url(&state));
         let bookmarks = load_bookmarks();
         let zoom_percent = config.default_zoom_percent;
-        let mut anim = SidebarAnimState::default();
+        let mut anim = SidebarAnimState {
+            tab_groups: restored_groups.0,
+            next_group_id: restored_groups.1,
+            ..Default::default()
+        };
         if cli.open_extensions {
             anim.extensions_popover_open = true;
         }
@@ -721,6 +747,8 @@ impl BrowserApp {
             #[cfg(feature = "cef")]
             cef_texture: None,
             #[cfg(feature = "cef")]
+            cef_secondary_texture: None,
+            #[cfg(feature = "cef")]
             cef_host: None,
             #[cfg(feature = "cef")]
             dmabuf_enabled,
@@ -734,6 +762,93 @@ impl BrowserApp {
             if let Some(render_state) = self.painter.render_state() {
                 render_state.renderer.write().free_texture(&prev.id);
             }
+        }
+    }
+
+    #[cfg(feature = "cef")]
+    fn clear_secondary_cef_texture(&mut self) {
+        if let Some(prev) = self.cef_secondary_texture.take() {
+            if let Some(render_state) = self.painter.render_state() {
+                render_state.renderer.write().free_texture(&prev.id);
+            }
+        }
+    }
+
+    #[cfg(feature = "cef")]
+    fn upload_secondary_osr_frame(&mut self, frame: &cef_host::OsrFrame) {
+        let Some(render_state) = self.painter.render_state() else {
+            return;
+        };
+        if frame.width == 0 || frame.height == 0 {
+            return;
+        }
+        let needs_recreate = self
+            .cef_secondary_texture
+            .as_ref()
+            .is_none_or(|t| t.width != frame.width || t.height != frame.height);
+        if needs_recreate {
+            let texture = render_state
+                .device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("cef_osr_secondary_bgra"),
+                    size: wgpu::Extent3d {
+                        width: frame.width,
+                        height: frame.height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Bgra8Unorm,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                    view_formats: &[],
+                });
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            let mut renderer = render_state.renderer.write();
+            let id = match &self.cef_secondary_texture {
+                Some(prev) => {
+                    renderer.update_egui_texture_from_wgpu_texture(
+                        &render_state.device,
+                        &view,
+                        wgpu::FilterMode::Linear,
+                        prev.id,
+                    );
+                    prev.id
+                }
+                None => renderer.register_native_texture(
+                    &render_state.device,
+                    &view,
+                    wgpu::FilterMode::Linear,
+                ),
+            };
+            self.cef_secondary_texture = Some(NativeOsrTexture {
+                _texture: texture,
+                _view: view,
+                id,
+                width: frame.width,
+                height: frame.height,
+            });
+        }
+        if let Some(tex) = &self.cef_secondary_texture {
+            render_state.queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &tex._texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &frame.bgra,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(frame.width * 4),
+                    rows_per_image: Some(frame.height),
+                },
+                wgpu::Extent3d {
+                    width: frame.width,
+                    height: frame.height,
+                    depth_or_array_layers: 1,
+                },
+            );
         }
     }
 
@@ -751,20 +866,22 @@ impl BrowserApp {
             .is_none_or(|t| t.width != frame.width || t.height != frame.height);
 
         if needs_recreate {
-            let texture = render_state.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("cef_dmabuf_target_bgra"),
-                size: wgpu::Extent3d {
-                    width: frame.width,
-                    height: frame.height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Bgra8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            });
+            let texture = render_state
+                .device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("cef_dmabuf_target_bgra"),
+                    size: wgpu::Extent3d {
+                        width: frame.width,
+                        height: frame.height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Bgra8Unorm,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                    view_formats: &[],
+                });
             let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
             let mut renderer = render_state.renderer.write();
             let id = match &self.cef_texture {
@@ -846,20 +963,22 @@ impl BrowserApp {
             .is_none_or(|t| t.width != frame.width || t.height != frame.height);
 
         if needs_recreate {
-            let texture = render_state.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("cef_osr_bgra"),
-                size: wgpu::Extent3d {
-                    width: frame.width,
-                    height: frame.height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Bgra8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            });
+            let texture = render_state
+                .device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("cef_osr_bgra"),
+                    size: wgpu::Extent3d {
+                        width: frame.width,
+                        height: frame.height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Bgra8Unorm,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                    view_formats: &[],
+                });
             let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
             let mut renderer = render_state.renderer.write();
             let id = match &self.cef_texture {
@@ -959,6 +1078,9 @@ impl BrowserApp {
         let active_id = self.state.active_tab_id();
 
         let mut frame_to_upload = None;
+        let mut sec_frame_to_upload = None;
+        let mut translate_extracted: Option<(TabId, Vec<String>)> = None;
+        let sec_id = self.anim.split_secondary_tab;
         #[cfg(target_os = "linux")]
         let mut dmabuf_to_upload: Option<dmabuf::DmabufFrame> = None;
         let mut offline_trigger: Option<(TabId, String)> = None;
@@ -975,6 +1097,13 @@ impl BrowserApp {
             if let Some(frame) = upd.frame {
                 if active_id == Some(upd.tab_id) {
                     frame_to_upload = Some(frame);
+                } else if sec_id == Some(upd.tab_id) {
+                    sec_frame_to_upload = Some(frame);
+                }
+            }
+            if let Some(texts) = upd.translate_texts {
+                if active_id == Some(upd.tab_id) {
+                    translate_extracted = Some((upd.tab_id, texts));
                 }
             }
             if let Some(cursor) = upd.cursor {
@@ -1075,6 +1204,49 @@ impl BrowserApp {
             }
         }
 
+        if let Some(sec_frame) = sec_frame_to_upload {
+            self.upload_secondary_osr_frame(&sec_frame);
+            if let (Some(cef), Some(sid)) = (&self.cef_host, sec_id) {
+                cef.recycle_frame(sid, sec_frame);
+            }
+        }
+        if let Some((_tid, texts)) = translate_extracted {
+            self.anim
+                .translate
+                .begin_dom_translation(self.egui_ctx.clone(), texts);
+        }
+        if let (Some(cef), Some(aid)) = (&self.cef_host, active_id) {
+            let batches: Vec<_> = self
+                .anim
+                .translate
+                .pending_page_batches
+                .lock()
+                .unwrap()
+                .drain(..)
+                .collect();
+            for (start_idx, translated_batch, detected) in batches {
+                if self.anim.translate.detected_lang.is_none() {
+                    self.anim.translate.detected_lang = detected;
+                }
+                let js = translate::build_apply_batch_js(start_idx, &translated_batch);
+                cef.execute_js(aid, &js);
+                self.anim.translate.page_done += translated_batch.len();
+                if self.anim.translate.page_done >= self.anim.translate.page_total {
+                    self.anim.translate.loading = false;
+                }
+            }
+            if let Some(show_tr) = self.anim.translate.pending_dom_toggle.take() {
+                cef.execute_js(aid, translate::build_toggle_dom_js(show_tr));
+            }
+            if self.anim.translate.pending_retranslate_page {
+                self.anim.translate.pending_retranslate_page = false;
+                self.anim.translate.loading = true;
+                self.anim.translate.page_done = 0;
+                self.anim.translate.page_total = 0;
+                cef.execute_js(aid, translate::build_extract_dom_js());
+            }
+        }
+
         if let Some(pl) = pointer_lock_req {
             if pl {
                 self.engage_pointer_lock();
@@ -1084,18 +1256,20 @@ impl BrowserApp {
         }
 
         if let Some((tab_id, reason)) = offline_trigger {
-            if let Some(cef) = &self.cef_host {
-                cef.discard_tab(tab_id);
-            }
-            self.invaders.offline_reason = Some(reason);
-            self.invaders.restart();
-            if let Some(tab) = self.state.tab_mut(tab_id) {
-                tab.url = "browser://invaders".to_owned();
-                tab.title = "Invaders".to_owned();
-                tab.protection.is_loading = false;
+            let (code_name, failed_url) = if let Some((c, u)) = reason.split_once('|') {
+                (c.to_owned(), u.to_owned())
+            } else {
+                ("ERR_NAME_NOT_RESOLVED".to_owned(), reason)
+            };
+            if let Some(kind) = session::classify_load_error_code(&code_name) {
+                self.anim
+                    .page_errors
+                    .insert(tab_id, (kind, code_name, failed_url));
+                if let Some(tab) = self.state.tab_mut(tab_id) {
+                    tab.protection.is_loading = false;
+                }
             }
             if active_id == Some(tab_id) {
-                self.sync_url_draft();
                 self.clear_cef_texture();
             }
         } else {
@@ -1144,7 +1318,11 @@ impl BrowserApp {
                 }
             }
             for dismissed_id in cef.take_dismissed_permissions() {
-                if self.permission_prompt.as_ref().is_some_and(|p| p.id == dismissed_id) {
+                if self
+                    .permission_prompt
+                    .as_ref()
+                    .is_some_and(|p| p.id == dismissed_id)
+                {
                     self.permission_prompt = None;
                 }
             }
@@ -1290,7 +1468,10 @@ impl BrowserApp {
 
     fn drain_bg_tasks(&mut self) {
         let items: Vec<BgTaskResult> = {
-            let mut guard = self.pending_bg_tasks.lock().unwrap_or_else(|e| e.into_inner());
+            let mut guard = self
+                .pending_bg_tasks
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             std::mem::take(&mut *guard)
         };
         for item in items {
@@ -1323,7 +1504,8 @@ impl BrowserApp {
                         self.apply_actions(vec![UiAction::LoadUnpackedExtension(path)]);
                     } else {
                         self.page_state.extension_status =
-                            "Error: Selected folder does not contain a valid manifest.json".to_owned();
+                            "Error: Selected folder does not contain a valid manifest.json"
+                                .to_owned();
                     }
                 }
                 BgTaskResult::ExtensionFolderPicked(None) => {}
@@ -1405,18 +1587,21 @@ impl BrowserApp {
             match action {
                 UiAction::Back => {
                     #[cfg(feature = "cef")]
-                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id()) {
+                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id())
+                    {
                         cef.go_back(tab_id);
                     }
                 }
                 UiAction::Forward => {
                     #[cfg(feature = "cef")]
-                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id()) {
+                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id())
+                    {
                         cef.go_forward(tab_id);
                     }
                 }
                 UiAction::Reload => {
                     if let Some(tab_id) = self.state.active_tab_id() {
+                        self.anim.page_errors.remove(&tab_id);
                         self.state.activate_tab(tab_id);
                         #[cfg(feature = "cef")]
                         if let Some(cef) = &self.cef_host {
@@ -1430,9 +1615,10 @@ impl BrowserApp {
                 }
                 UiAction::SetSidebarWidth(w) => {
                     let clamped = w.clamp(160, 420);
-                    let resizing = self
-                        .egui_ctx
-                        .data(|d| d.get_temp::<bool>(Id::unique("sidebar_drag_resizing")).unwrap_or(false));
+                    let resizing = self.egui_ctx.data(|d| {
+                        d.get_temp::<bool>(Id::unique("sidebar_drag_resizing"))
+                            .unwrap_or(false)
+                    });
                     if self.config.sidebar_width_px != clamped {
                         self.config.sidebar_width_px = clamped;
                     }
@@ -1444,7 +1630,8 @@ impl BrowserApp {
                 UiAction::NavigateUrl(raw_input) => {
                     let trimmed = raw_input.trim();
                     if !trimmed.is_empty() {
-                        let normalized = normalize_or_search_url(trimmed, self.config.search_engine);
+                        let normalized =
+                            normalize_or_search_url(trimmed, self.config.search_engine);
                         let is_internal = parse_internal_url(&normalized).is_some();
                         let title = if is_internal {
                             internal_title(&normalized)
@@ -1462,7 +1649,8 @@ impl BrowserApp {
                             Some(tab_id)
                         } else {
                             let ws = self.state.active_workspace_id();
-                            self.state.open_tab(ws, title.clone(), normalized.clone(), true)
+                            self.state
+                                .open_tab(ws, title.clone(), normalized.clone(), true)
                         };
 
                         if !is_internal {
@@ -1584,10 +1772,13 @@ impl BrowserApp {
                     self.activate_cef_for_current_tab();
                 }
                 UiAction::CloseTab(tab_id) => {
-                    let closing_host = self
-                        .state
-                        .tab(tab_id)
-                        .and_then(|t| extract_host(&t.url));
+                    if self.anim.split_secondary_tab == Some(tab_id)
+                        || (self.anim.split_secondary_tab.is_some()
+                            && self.state.active_tab_id() == Some(tab_id))
+                    {
+                        self.exit_split_view_and_restore_full_width();
+                    }
+                    let closing_host = self.state.tab(tab_id).and_then(|t| extract_host(&t.url));
                     if let Some(tab) = self.state.tab(tab_id) {
                         if !tab.url.is_empty() {
                             self.recently_closed.push((
@@ -1689,7 +1880,9 @@ impl BrowserApp {
                 }
                 UiAction::ToggleBookmarksPanel => {
                     let id = Id::unique("bookmarks_side_panel_open");
-                    let cur = self.egui_ctx.data(|d| d.get_temp::<bool>(id).unwrap_or(false));
+                    let cur = self
+                        .egui_ctx
+                        .data(|d| d.get_temp::<bool>(id).unwrap_or(false));
                     self.egui_ctx.data_mut(|d| d.insert_temp(id, !cur));
                 }
                 UiAction::ToggleAutoUpdate => {
@@ -1894,13 +2087,15 @@ impl BrowserApp {
                     save_settings(&self.config);
                 }
                 UiAction::ToggleBookmarkCurrent => {
-                    if let Some(tab) = self.state.active_tab_id().and_then(|id| self.state.tab(id)) {
+                    if let Some(tab) = self.state.active_tab_id().and_then(|id| self.state.tab(id))
+                    {
                         if !tab.url.is_empty() {
                             let url = tab.url.clone();
                             if self.bookmarks.iter().any(|b| b.url == url) {
                                 self.bookmarks.retain(|b| b.url != url);
                             } else {
-                                let clean_title = crate::storage::sanitize_bookmark_title(&tab.title);
+                                let clean_title =
+                                    crate::storage::sanitize_bookmark_title(&tab.title);
                                 self.bookmarks.push(Bookmark {
                                     title: clean_title,
                                     url,
@@ -1957,7 +2152,8 @@ impl BrowserApp {
                 }
                 UiAction::SetUiFontFamily(fam) => {
                     self.config.ui_font_family = fam;
-                    let _ = theme::load_fonts_for_family(&self.egui_ctx, self.config.ui_font_family);
+                    let _ =
+                        theme::load_fonts_for_family(&self.egui_ctx, self.config.ui_font_family);
                     theme::apply_ui_font_scale(
                         &self.egui_ctx,
                         self.config.ui_font_family,
@@ -1977,6 +2173,26 @@ impl BrowserApp {
                         self.settings_dirty_since = Some(Instant::now());
                     }
                 }
+                UiAction::SetUiScale(scale) => {
+                    let clamped = config::clamp_ui_scale(scale);
+                    if (self.config.ui_scale - clamped).abs() > 0.001 {
+                        self.config.ui_scale = clamped;
+                        self.egui_ctx.set_zoom_factor(clamped);
+                        self.settings_dirty_since = Some(Instant::now());
+                    }
+                }
+                UiAction::ToggleParallelDownloads => {
+                    self.config.parallel_downloads = !self.config.parallel_downloads;
+                    save_settings(&self.config);
+                }
+                UiAction::SetProxyMode(mode) => {
+                    self.config.proxy_mode = mode;
+                    save_settings(&self.config);
+                }
+                UiAction::SetProxyAddress(addr) => {
+                    self.config.proxy_address = addr;
+                    self.settings_dirty_since = Some(Instant::now());
+                }
                 UiAction::SetUiDensity(d) => {
                     self.config.ui_density = d;
                     self.config.compact_mode = d == crate::config::UiDensity::Tight;
@@ -1985,7 +2201,8 @@ impl BrowserApp {
                 UiAction::ResetAppearanceDefaults => {
                     self.config.reset_appearance_defaults();
                     apply_theme(&self.egui_ctx, self.config.theme, self.config.accent);
-                    let _ = theme::load_fonts_for_family(&self.egui_ctx, self.config.ui_font_family);
+                    let _ =
+                        theme::load_fonts_for_family(&self.egui_ctx, self.config.ui_font_family);
                     theme::apply_ui_font_scale(
                         &self.egui_ctx,
                         self.config.ui_font_family,
@@ -2131,7 +2348,8 @@ impl BrowserApp {
                 }
                 UiAction::ClearSiteCookiesAndReload(_host) => {
                     #[cfg(feature = "cef")]
-                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id()) {
+                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id())
+                    {
                         cef.reload_ignore_cache(tab_id);
                     }
                 }
@@ -2415,12 +2633,16 @@ impl BrowserApp {
                         self.find_bar.active_match = 0;
                         self.find_bar.total_matches = 0;
                         #[cfg(feature = "cef")]
-                        if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id()) {
+                        if let (Some(cef), Some(tab_id)) =
+                            (&self.cef_host, self.state.active_tab_id())
+                        {
                             cef.stop_finding(tab_id);
                         }
                     } else {
                         #[cfg(feature = "cef")]
-                        if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id()) {
+                        if let (Some(cef), Some(tab_id)) =
+                            (&self.cef_host, self.state.active_tab_id())
+                        {
                             cef.find(tab_id, &self.find_bar.query, true, false);
                         }
                     }
@@ -2428,7 +2650,9 @@ impl BrowserApp {
                 UiAction::FindNext => {
                     if !self.find_bar.query.is_empty() {
                         #[cfg(feature = "cef")]
-                        if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id()) {
+                        if let (Some(cef), Some(tab_id)) =
+                            (&self.cef_host, self.state.active_tab_id())
+                        {
                             cef.find(tab_id, &self.find_bar.query, true, true);
                         }
                     }
@@ -2436,7 +2660,9 @@ impl BrowserApp {
                 UiAction::FindPrev => {
                     if !self.find_bar.query.is_empty() {
                         #[cfg(feature = "cef")]
-                        if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id()) {
+                        if let (Some(cef), Some(tab_id)) =
+                            (&self.cef_host, self.state.active_tab_id())
+                        {
                             cef.find(tab_id, &self.find_bar.query, false, true);
                         }
                     }
@@ -2446,7 +2672,8 @@ impl BrowserApp {
                     self.find_bar.active_match = 0;
                     self.find_bar.total_matches = 0;
                     #[cfg(feature = "cef")]
-                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id()) {
+                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id())
+                    {
                         cef.stop_finding(tab_id);
                     }
                     self.focus_webview();
@@ -2463,19 +2690,22 @@ impl BrowserApp {
                 }
                 UiAction::ContextCut => {
                     #[cfg(feature = "cef")]
-                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id()) {
+                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id())
+                    {
                         cef.edit_cut(tab_id);
                         bridge_x11_clipboard_to_wayland();
                     }
                 }
                 UiAction::ContextCopySelection => {
                     #[cfg(feature = "cef")]
-                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id()) {
+                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id())
+                    {
                         cef.edit_copy(tab_id);
                         bridge_x11_clipboard_to_wayland();
                     }
                 }
-                UiAction::ContextPaste => {
+                UiAction::ContextPaste =>
+                {
                     #[cfg(feature = "cef")]
                     if let Some(tab_id) = self.state.active_tab_id() {
                         self.spawn_smart_paste(tab_id);
@@ -2483,12 +2713,14 @@ impl BrowserApp {
                 }
                 UiAction::ContextSelectAll => {
                     #[cfg(feature = "cef")]
-                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id()) {
+                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id())
+                    {
                         cef.edit_select_all(tab_id);
                     }
                 }
                 UiAction::ContextBookmarkPage => {
-                    if let Some(tab) = self.state.active_tab_id().and_then(|id| self.state.tab(id)) {
+                    if let Some(tab) = self.state.active_tab_id().and_then(|id| self.state.tab(id))
+                    {
                         if !tab.url.is_empty() && !self.bookmarks.iter().any(|b| b.url == tab.url) {
                             let clean_title = crate::storage::sanitize_bookmark_title(&tab.title);
                             self.bookmarks.push(Bookmark {
@@ -2535,8 +2767,12 @@ impl BrowserApp {
                         save_settings(&self.config);
                     }
                     #[cfg(feature = "cef")]
-                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id()) {
-                        cef.set_zoom_level(tab_id, UiConfig::percent_to_cef_zoom(self.zoom_percent));
+                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id())
+                    {
+                        cef.set_zoom_level(
+                            tab_id,
+                            UiConfig::percent_to_cef_zoom(self.zoom_percent),
+                        );
                     }
                 }
                 UiAction::ZoomOut => {
@@ -2552,8 +2788,12 @@ impl BrowserApp {
                         save_settings(&self.config);
                     }
                     #[cfg(feature = "cef")]
-                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id()) {
-                        cef.set_zoom_level(tab_id, UiConfig::percent_to_cef_zoom(self.zoom_percent));
+                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id())
+                    {
+                        cef.set_zoom_level(
+                            tab_id,
+                            UiConfig::percent_to_cef_zoom(self.zoom_percent),
+                        );
                     }
                 }
                 UiAction::ZoomReset => {
@@ -2569,8 +2809,12 @@ impl BrowserApp {
                         save_settings(&self.config);
                     }
                     #[cfg(feature = "cef")]
-                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id()) {
-                        cef.set_zoom_level(tab_id, UiConfig::percent_to_cef_zoom(self.zoom_percent));
+                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id())
+                    {
+                        cef.set_zoom_level(
+                            tab_id,
+                            UiConfig::percent_to_cef_zoom(self.zoom_percent),
+                        );
                     }
                 }
                 UiAction::ToggleFullscreen => {
@@ -2677,7 +2921,11 @@ impl BrowserApp {
                     self.config.ask_where_to_save = !self.config.ask_where_to_save;
                     save_settings(&self.config);
                 }
-                UiAction::RespondPermissionPrompt { id, allow, remember } => {
+                UiAction::RespondPermissionPrompt {
+                    id,
+                    allow,
+                    remember,
+                } => {
                     if let Some(prompt) = self.permission_prompt.take() {
                         if remember {
                             let dec = if allow {
@@ -2685,7 +2933,8 @@ impl BrowserApp {
                             } else {
                                 config::PermissionDecision::Block
                             };
-                            self.config.set_site_permission(&prompt.origin, &prompt.perm_key, dec);
+                            self.config
+                                .set_site_permission(&prompt.origin, &prompt.perm_key, dec);
                             save_settings(&self.config);
                             #[cfg(feature = "cef")]
                             if let Some(cef) = &self.cef_host {
@@ -2742,8 +2991,16 @@ impl BrowserApp {
                 }
                 UiAction::SavePage => {
                     #[cfg(feature = "cef")]
-                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id()) {
-                        cef.start_download(tab_id, &self.state.tab(tab_id).map(|t| t.url.clone()).unwrap_or_default());
+                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id())
+                    {
+                        cef.start_download(
+                            tab_id,
+                            &self
+                                .state
+                                .tab(tab_id)
+                                .map(|t| t.url.clone())
+                                .unwrap_or_default(),
+                        );
                     }
                 }
                 UiAction::ClearAllSitePermissions => {
@@ -2767,7 +3024,11 @@ impl BrowserApp {
                 UiAction::CompleteOnboarding => {
                     self.config.onboarding_completed = true;
                     save_settings(&self.config);
-                    if let Some(tab) = self.state.active_tab_id().and_then(|id| self.state.tab_mut(id)) {
+                    if let Some(tab) = self
+                        .state
+                        .active_tab_id()
+                        .and_then(|id| self.state.tab_mut(id))
+                    {
                         tab.url.clear();
                         tab.title = default_new_tab_title(self.is_incognito).to_owned();
                     }
@@ -2860,8 +3121,92 @@ impl BrowserApp {
                 }
                 UiAction::PrintPage => {
                     #[cfg(feature = "cef")]
-                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id()) {
+                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id())
+                    {
                         cef.print(tab_id);
+                    }
+                }
+                UiAction::CreateQrCode(url) => {
+                    if !url.trim().is_empty() {
+                        self.anim.qr_popover_url = Some(url);
+                    }
+                }
+                UiAction::TranslateSelection(text) => {
+                    self.anim
+                        .translate
+                        .start_selection(self.egui_ctx.clone(), text);
+                }
+                UiAction::TranslatePage(url) => {
+                    self.anim.translate.start_page(self.egui_ctx.clone(), url);
+                    #[cfg(feature = "cef")]
+                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id())
+                    {
+                        cef.execute_js(tab_id, translate::build_extract_dom_js());
+                    }
+                }
+                UiAction::LaunchInvadersEasterEgg => {
+                    if let Some(tab_id) = self.state.active_tab_id() {
+                        if let Some((_, code, _)) = self.anim.page_errors.remove(&tab_id) {
+                            self.invaders.offline_reason = Some(code);
+                        }
+                        #[cfg(feature = "cef")]
+                        if let Some(cef) = &self.cef_host {
+                            cef.discard_tab(tab_id);
+                        }
+                        self.invaders.restart();
+                        if let Some(tab) = self.state.tab_mut(tab_id) {
+                            tab.url = "browser://invaders".to_owned();
+                            tab.title = "Invaders".to_owned();
+                            tab.protection.is_loading = false;
+                        }
+                        self.sync_url_draft();
+                    }
+                }
+                UiAction::ActivateSplitView {
+                    secondary_tab,
+                    side: _,
+                } => {
+                    if self.state.active_tab_id() != Some(secondary_tab)
+                        && self.state.tab(secondary_tab).is_some()
+                    {
+                        self.anim.split_secondary_tab = Some(secondary_tab);
+                        self.anim.split_ratio = 0.5;
+                        #[cfg(feature = "cef")]
+                        if let Some(cef) = &self.cef_host {
+                            if let Some(url) = self.state.tab(secondary_tab).map(|t| t.url.clone())
+                            {
+                                let is_priv =
+                                    self.is_incognito || self.private_tabs.contains(&secondary_tab);
+                                if is_priv {
+                                    cef.ensure_private_tab(secondary_tab, &url);
+                                } else {
+                                    cef.ensure_tab(secondary_tab, &url);
+                                }
+                            }
+                            cef.set_secondary_tab(Some(secondary_tab));
+                        }
+                    }
+                }
+                UiAction::CloseSplitView => {
+                    self.exit_split_view_and_restore_full_width();
+                }
+                UiAction::ReorderBookmarkFolder { from, to } => {
+                    if from != to {
+                        // Reorder persisted empty_bookmark_folders order or swap matching bookmark folder positions.
+                        let from_idx = self
+                            .bookmarks
+                            .iter()
+                            .position(|b| b.folder.as_deref() == Some(from.as_str()));
+                        let to_idx = self
+                            .bookmarks
+                            .iter()
+                            .position(|b| b.folder.as_deref() == Some(to.as_str()));
+                        if let (Some(fi), Some(ti)) = (from_idx, to_idx) {
+                            let moved = self.bookmarks.remove(fi);
+                            let insert_at = ti.min(self.bookmarks.len());
+                            self.bookmarks.insert(insert_at, moved);
+                            save_bookmarks(&self.bookmarks);
+                        }
                     }
                 }
                 UiAction::SaveAsPdf => {
@@ -2877,7 +3222,8 @@ impl BrowserApp {
                     }
                 }
                 UiAction::OpenCurrentInMpv => {
-                    if let Some(tab) = self.state.active_tab_id().and_then(|id| self.state.tab(id)) {
+                    if let Some(tab) = self.state.active_tab_id().and_then(|id| self.state.tab(id))
+                    {
                         let url = tab.url.clone();
                         if url.starts_with("http://") || url.starts_with("https://") {
                             let _ = std::process::Command::new(crate::platform::DEFAULT_MPV_BIN)
@@ -2959,14 +3305,16 @@ impl BrowserApp {
                     let trimmed = rule.trim().to_owned();
                     if !trimmed.is_empty() && !self.config.custom_adblock_rules.contains(&trimmed) {
                         self.config.custom_adblock_rules.push(trimmed);
-                        self.adblock.set_custom_rules(&self.config.custom_adblock_rules);
+                        self.adblock
+                            .set_custom_rules(&self.config.custom_adblock_rules);
                         save_settings(&self.config);
                     }
                 }
                 UiAction::RemoveCustomAdblockRule(idx) => {
                     if idx < self.config.custom_adblock_rules.len() {
                         self.config.custom_adblock_rules.remove(idx);
-                        self.adblock.set_custom_rules(&self.config.custom_adblock_rules);
+                        self.adblock
+                            .set_custom_rules(&self.config.custom_adblock_rules);
                         save_settings(&self.config);
                     }
                 }
@@ -3143,7 +3491,11 @@ impl BrowserApp {
                     self.glance.open_url(title, url);
                 }
                 UiAction::ToggleMod(mod_id) => {
-                    if let Some(pos) = self.config.installed_mods.iter().position(|id| id == &mod_id)
+                    if let Some(pos) = self
+                        .config
+                        .installed_mods
+                        .iter()
+                        .position(|id| id == &mod_id)
                     {
                         self.config.installed_mods.remove(pos);
                     } else {
@@ -3202,7 +3554,8 @@ impl BrowserApp {
                 }
                 UiAction::ContextSaveImage(src_url) => {
                     #[cfg(feature = "cef")]
-                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id()) {
+                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id())
+                    {
                         cef.start_download(tab_id, &src_url);
                     }
                     #[cfg(not(feature = "cef"))]
@@ -3210,7 +3563,8 @@ impl BrowserApp {
                 }
                 UiAction::ContextInspect => {
                     #[cfg(feature = "cef")]
-                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id()) {
+                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id())
+                    {
                         cef.open_devtools(tab_id);
                     }
                 }
@@ -3257,8 +3611,7 @@ impl BrowserApp {
                             }
                         }
                         if history && !bundle.history.is_empty() {
-                            let added =
-                                importer::merge_history(&mut self.history, &bundle.history);
+                            let added = importer::merge_history(&mut self.history, &bundle.history);
                             if added > 0 {
                                 storage::save_history(&self.history);
                             }
@@ -3266,7 +3619,8 @@ impl BrowserApp {
                         if tabs && !bundle.tabs.is_empty() {
                             let ws = self.state.active_workspace_id();
                             for t in &bundle.tabs {
-                                self.state.open_tab(ws, t.title.clone(), t.url.clone(), false);
+                                self.state
+                                    .open_tab(ws, t.title.clone(), t.url.clone(), false);
                             }
                             self.persist_session();
                         }
@@ -3382,7 +3736,12 @@ impl BrowserApp {
         if !should_use_session_persistence(self.is_incognito, self.custom_cache_dir.is_some()) {
             return;
         }
-        let mut snap = snapshot_from_state(&self.state, self.config.restore_session);
+        let mut snap = snapshot_from_state_with_groups(
+            &self.state,
+            self.config.restore_session,
+            false,
+            &self.anim.tab_groups,
+        );
         if !self.private_tabs.is_empty() {
             let private_urls: std::collections::HashSet<String> = self
                 .private_tabs
@@ -3412,6 +3771,7 @@ impl BrowserApp {
                         }],
                         active_tab_index: Some(0),
                         exempt_from_discard: self.state.active_workspace().exempt_from_discard,
+                        tab_groups: Vec::new(),
                     }],
                     active_workspace_index: 0,
                     essentials: Vec::new(),
@@ -3422,10 +3782,11 @@ impl BrowserApp {
                 return;
             }
         }
-        save_session(&snapshot_from_state_with_clean_exit(
+        save_session(&snapshot_from_state_with_groups(
             &self.state,
             self.config.restore_session,
             true,
+            &self.anim.tab_groups,
         ));
     }
 
@@ -3525,8 +3886,9 @@ impl BrowserApp {
             return;
         };
 
-        self.zoom_percent = extract_host(&url)
-            .map_or(self.config.default_zoom_percent, |h| self.config.zoom_for_host(&h));
+        self.zoom_percent = extract_host(&url).map_or(self.config.default_zoom_percent, |h| {
+            self.config.zoom_for_host(&h)
+        });
 
         #[cfg(feature = "cef")]
         {
@@ -3637,7 +3999,9 @@ impl BrowserApp {
                     self.cycle_tab(!shift);
                     return true;
                 }
-                Key::Character(c) if c.len() == 1 && ('1'..='9').contains(&c.chars().next().unwrap()) => {
+                Key::Character(c)
+                    if c.len() == 1 && ('1'..='9').contains(&c.chars().next().unwrap()) =>
+                {
                     let digit = c.chars().next().unwrap().to_digit(10).unwrap() as usize;
                     let ids = &self.state.active_workspace().tab_ids;
                     if !ids.is_empty() {
@@ -3677,7 +4041,8 @@ impl BrowserApp {
                     }
                     self.webview_focused = false;
                     #[cfg(feature = "cef")]
-                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id()) {
+                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id())
+                    {
                         cef.set_focus(tab_id, false);
                     }
                     return true;
@@ -3685,7 +4050,9 @@ impl BrowserApp {
                 Key::Character(c) if c.eq_ignore_ascii_case("r") => {
                     if shift {
                         #[cfg(feature = "cef")]
-                        if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id()) {
+                        if let (Some(cef), Some(tab_id)) =
+                            (&self.cef_host, self.state.active_tab_id())
+                        {
                             cef.reload_ignore_cache(tab_id);
                         }
                     } else {
@@ -3719,13 +4086,15 @@ impl BrowserApp {
                 }
                 Key::Character(c) if c.eq_ignore_ascii_case("p") => {
                     #[cfg(feature = "cef")]
-                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id()) {
+                    if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id())
+                    {
                         cef.print(tab_id);
                     }
                     return true;
                 }
                 Key::Character(c) if shift && c.eq_ignore_ascii_case("c") => {
-                    if let Some(tab) = self.state.active_tab_id().and_then(|id| self.state.tab(id)) {
+                    if let Some(tab) = self.state.active_tab_id().and_then(|id| self.state.tab(id))
+                    {
                         if !tab.url.is_empty() {
                             copy_text_reliable(&self.egui_ctx, &tab.url);
                             return true;
@@ -3756,7 +4125,9 @@ impl BrowserApp {
                     self.open_or_focus_internal("browser://settings", "Settings");
                     return true;
                 }
-                Key::Character(c) if c.eq_ignore_ascii_case("b") || (shift && c.eq_ignore_ascii_case("s")) => {
+                Key::Character(c)
+                    if c.eq_ignore_ascii_case("b") || (shift && c.eq_ignore_ascii_case("s")) =>
+                {
                     self.apply_actions(vec![UiAction::ToggleSidebar]);
                     return true;
                 }
@@ -3778,7 +4149,9 @@ impl BrowserApp {
 
         if alt {
             match &event.logical_key {
-                Key::Character(c) if c.len() == 1 && ('1'..='9').contains(&c.chars().next().unwrap()) => {
+                Key::Character(c)
+                    if c.len() == 1 && ('1'..='9').contains(&c.chars().next().unwrap()) =>
+                {
                     if event.repeat {
                         return true;
                     }
@@ -3860,12 +4233,42 @@ impl BrowserApp {
         false
     }
 
+    fn exit_split_view_and_restore_full_width(&mut self) {
+        self.anim.split_secondary_tab = None;
+        self.anim.focused_split_pane = session::SplitPane::Primary;
+        #[cfg(feature = "cef")]
+        {
+            if let Some(cef) = &self.cef_host {
+                cef.set_secondary_tab(None);
+                let ppp = self.egui_ctx.pixels_per_point().max(0.5);
+                let w = (self.viewport_rect.width() * ppp).max(1.0).round() as u32;
+                let h = (self.viewport_rect.height() * ppp).max(1.0).round() as u32;
+                cef.resize(w, h, ppp);
+            }
+            self.clear_secondary_cef_texture();
+        }
+    }
+
     fn handle_viewport_interaction(&mut self, event: &WindowEvent, scale: f32) {
+        if self.anim.dragging_tab.is_some()
+            || self.anim.dragging_bookmark.is_some()
+            || self.anim.dragging_bookmark_folder.is_some()
+        {
+            if matches!(
+                event,
+                WindowEvent::CursorMoved { .. } | WindowEvent::MouseInput { .. }
+            ) {
+                return;
+            }
+        }
         let (px, py) = self.pointer_pos;
-        let logical_pt = egui::pos2(px / scale, py / scale);
+        let ppp = self.egui_ctx.pixels_per_point().max(0.1);
+        let logical_pt = egui::pos2(px / ppp, py / ppp);
         let in_viewport = self.viewport_rect.contains(logical_pt);
-        let vx = (logical_pt.x - self.viewport_rect.left()).round() as i32;
-        let vy = (logical_pt.y - self.viewport_rect.top()).round() as i32;
+        let vp_left_px = self.viewport_rect.left() * ppp;
+        let vp_top_px = self.viewport_rect.top() * ppp;
+        let vx = ((px - vp_left_px) / scale).round() as i32;
+        let vy = ((py - vp_top_px) / scale).round() as i32;
 
         let ctx_menu_hit = if self.context_menu.is_some() {
             self.egui_ctx
@@ -3946,7 +4349,41 @@ impl BrowserApp {
 
         #[cfg(feature = "cef")]
         {
-            let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id()) else {
+            let Some(cef) = &self.cef_host else {
+                return;
+            };
+            let (target_tab_opt, vx, vy) = if let Some(sec_id) = self.anim.split_secondary_tab {
+                let (pane, lx, ly) = session::route_split_pointer(
+                    vp_left_px / scale,
+                    vp_top_px / scale,
+                    (self.viewport_rect.right() * ppp) / scale,
+                    self.anim.split_ratio,
+                    px / scale,
+                    py / scale,
+                );
+                if matches!(
+                    event,
+                    WindowEvent::MouseInput {
+                        state: ElementState::Pressed,
+                        ..
+                    }
+                ) && in_viewport
+                {
+                    self.anim.focused_split_pane = pane;
+                    if let Some(pri_id) = self.state.active_tab_id() {
+                        cef.set_focus(pri_id, pane == session::SplitPane::Primary);
+                        cef.set_focus(sec_id, pane == session::SplitPane::Secondary);
+                    }
+                }
+                let tid = match pane {
+                    session::SplitPane::Primary => self.state.active_tab_id(),
+                    session::SplitPane::Secondary => Some(sec_id),
+                };
+                (tid, lx, ly)
+            } else {
+                (self.state.active_tab_id(), vx, vy)
+            };
+            let Some(tab_id) = target_tab_opt else {
                 return;
             };
             let is_internal = self
@@ -3982,7 +4419,11 @@ impl BrowserApp {
                                 && (ly - py).abs() < 6.0
                         });
                         self.last_click = Some((now, px, py));
-                        if is_double { 2 } else { 1 }
+                        if is_double {
+                            2
+                        } else {
+                            1
+                        }
                     } else {
                         1
                     };
@@ -4039,9 +4480,9 @@ impl BrowserApp {
                             && !self.command_palette.open
                             && !self.find_bar.open
                             && self.anim.bookmark_folder_dialog.is_none()
-                            && !self.egui_ctx.memory(|m| {
-                                m.has_focus(Id::unique("compact_url_pill"))
-                            })) =>
+                            && !self
+                                .egui_ctx
+                                .memory(|m| m.has_focus(Id::unique("compact_url_pill")))) =>
                 {
                     let pressed = key_ev.state == ElementState::Pressed;
                     let is_ctrl_v = pressed
@@ -4363,10 +4804,7 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
                 let raw_input = egui_state.take_egui_input(&window);
                 let mut actions = Vec::new();
                 #[cfg(feature = "cef")]
-                let tex_info = self
-                    .cef_texture
-                    .as_ref()
-                    .map(|t| (t.id, t.width, t.height));
+                let tex_info = self.cef_texture.as_ref().map(|t| (t.id, t.width, t.height));
                 #[cfg(not(feature = "cef"))]
                 let tex_info: Option<(TextureId, u32, u32)> = None;
 
@@ -4386,7 +4824,9 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
                             .state
                             .active_tab_id()
                             .and_then(|id| self.state.tab(id))
-                            .is_some_and(|t| !t.url.is_empty() && parse_internal_url(&t.url).is_none());
+                            .is_some_and(|t| {
+                                !t.url.is_empty() && parse_internal_url(&t.url).is_none()
+                            });
                         if self.config.adaptive_gradient && is_web_page {
                             if let Some(target) = self.adaptive_target {
                                 let now = Instant::now();
@@ -4526,6 +4966,12 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
                         &self.config,
                         &self.adblock,
                         tex_info,
+                        #[cfg(feature = "cef")]
+                        self.cef_secondary_texture
+                            .as_ref()
+                            .map(|t| (t.id, t.width, t.height)),
+                        #[cfg(not(feature = "cef"))]
+                        None,
                         self.webview_cursor,
                         is_fullscreen,
                         &self.bookmarks,
@@ -4611,7 +5057,12 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
                         show_js_dialog_modal(ui.ctx(), &modal_palette, dlg, &mut actions);
                     }
                     if let Some(ext_url) = &self.external_protocol_url {
-                        show_external_protocol_modal(ui.ctx(), &modal_palette, ext_url, &mut actions);
+                        show_external_protocol_modal(
+                            ui.ctx(),
+                            &modal_palette,
+                            ext_url,
+                            &mut actions,
+                        );
                     }
                     if let Some(err) = &self.cert_error {
                         show_cert_error_modal(ui.ctx(), &modal_palette, err, &mut actions);
@@ -4690,22 +5141,25 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
                 #[cfg(feature = "cef")]
                 if let Some(cef) = &self.cef_host {
                     let scale = window.scale_factor() as f32;
-                    let left_px = (self.viewport_rect.left() * scale).round();
-                    let top_px = (self.viewport_rect.top() * scale).round();
-                    let right_px = (self.viewport_rect.right() * scale).round();
-                    let bottom_px = (self.viewport_rect.bottom() * scale).round();
+                    let ppp = self.egui_ctx.pixels_per_point().max(0.1);
+                    let left_px = (self.viewport_rect.left() * ppp).round();
+                    let top_px = (self.viewport_rect.top() * ppp).round();
+                    let right_px = (self.viewport_rect.right() * ppp).round();
+                    let bottom_px = (self.viewport_rect.bottom() * ppp).round();
                     let w = (right_px - left_px).max(1.0) as u32;
                     let h = (bottom_px - top_px).max(1.0) as u32;
                     let now = Instant::now();
                     let sidebar_anim = self.anim.prune_and_is_active(now);
                     let pointer_down = self.egui_ctx.input(|i| i.pointer.primary_down());
                     let is_resizing = pointer_down
-                        && self
-                            .egui_ctx
-                            .data(|d| d.get_temp::<bool>(Id::unique("sidebar_drag_resizing")).unwrap_or(false));
+                        && self.egui_ctx.data(|d| {
+                            d.get_temp::<bool>(Id::unique("sidebar_drag_resizing"))
+                                .unwrap_or(false)
+                        });
                     if !pointer_down {
-                        self.egui_ctx
-                            .data_mut(|d| d.insert_temp(Id::unique("sidebar_drag_resizing"), false));
+                        self.egui_ctx.data_mut(|d| {
+                            d.insert_temp(Id::unique("sidebar_drag_resizing"), false)
+                        });
                     }
                     // Keep the cached texture pinned during sidebar drag/animation; for normal
                     // window resizes, throttle CEF updates to ~30Hz so resizing stays snappy and never blanks out.
@@ -4719,7 +5173,15 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
                         now,
                         Duration::from_millis(32),
                     ) {
-                        cef.resize(rw, rh, rscale);
+                        if let Some(sec_id) = self.anim.split_secondary_tab {
+                            let ratio = session::clamp_split_ratio(self.anim.split_ratio);
+                            let pri_w = ((rw as f32 * ratio).round() as u32).max(1);
+                            let sec_w = rw.saturating_sub(pri_w).max(1);
+                            cef.resize(pri_w, rh, rscale);
+                            cef.resize_tab(sec_id, sec_w, rh, rscale);
+                        } else {
+                            cef.resize(rw, rh, rscale);
+                        }
                     }
                     let fade_alpha = self.cef_resize.fade_alpha(now);
                     self.egui_ctx.data_mut(|d| {
@@ -4774,13 +5236,9 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
                             let h = img.resolution()[1] as u32;
                             let raw: Vec<u8> =
                                 img.pixels().iter().flat_map(|c| c.to_array()).collect();
-                            if let Err(err) = image::save_buffer(
-                                &path_clone,
-                                &raw,
-                                w,
-                                h,
-                                image::ColorType::Rgba8,
-                            ) {
+                            if let Err(err) =
+                                image::save_buffer(&path_clone, &raw, w, h, image::ColorType::Rgba8)
+                            {
                                 eprintln!(
                                     "failed to save screenshot {}: {err}",
                                     path_clone.display()
@@ -5011,8 +5469,15 @@ fn read_clipboard_files() -> Vec<(String, String, Vec<u8>)> {
     #[cfg(target_os = "linux")]
     {
         let has_wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty());
-        let read_with_cmd = |list_bin: &str, list_args: &[&str], read_bin: &str, read_args: &[&str]| -> Option<Vec<(String, String, Vec<u8>)>> {
-            let types_out = std::process::Command::new(list_bin).args(list_args).output().ok()?;
+        let read_with_cmd = |list_bin: &str,
+                             list_args: &[&str],
+                             read_bin: &str,
+                             read_args: &[&str]|
+         -> Option<Vec<(String, String, Vec<u8>)>> {
+            let types_out = std::process::Command::new(list_bin)
+                .args(list_args)
+                .output()
+                .ok()?;
             if !types_out.status.success() {
                 return None;
             }
@@ -5057,7 +5522,9 @@ fn read_clipboard_files() -> Vec<(String, String, Vec<u8>)> {
         };
 
         if has_wayland {
-            if let Some(files) = read_with_cmd("wl-paste", &["--list-types"], "wl-paste", &["--type"]) {
+            if let Some(files) =
+                read_with_cmd("wl-paste", &["--list-types"], "wl-paste", &["--type"])
+            {
                 if !files.is_empty() {
                     return files;
                 }
@@ -5219,10 +5686,7 @@ fn spawn_shizu_window(incognito: bool) {
             cmd.arg("--incognito");
         } else {
             let seq = NEXT_WIN_ID.fetch_add(1, Ordering::Relaxed);
-            let dir = std::env::temp_dir().join(format!(
-                "shizu-win-{}-{seq}",
-                std::process::id()
-            ));
+            let dir = std::env::temp_dir().join(format!("shizu-win-{}-{seq}", std::process::id()));
             cmd.arg("--cache-dir").arg(dir);
         }
         let _ = cmd.spawn();
@@ -5411,10 +5875,9 @@ pub(crate) fn should_forget_host_on_close(
         return false;
     }
     let needle = host.trim().to_ascii_lowercase();
-    !state.tabs().any(|t| {
-        extract_host(&t.url)
-            .is_some_and(|h| h.eq_ignore_ascii_case(&needle))
-    })
+    !state
+        .tabs()
+        .any(|t| extract_host(&t.url).is_some_and(|h| h.eq_ignore_ascii_case(&needle)))
 }
 
 fn install_panic_hook() {

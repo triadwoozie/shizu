@@ -97,7 +97,11 @@ pub(crate) fn show_downloads_page(
             );
             let search_id = Id::unique("downloads_search_input");
             let is_focused = ui.ctx().memory(|m| m.has_focus(search_id));
-            let border_col = if is_focused { p.accent } else { p.border_contrast };
+            let border_col = if is_focused {
+                p.accent
+            } else {
+                p.border_contrast
+            };
             ui.painter().rect(
                 search_rect,
                 CornerRadius::same(8),
@@ -110,7 +114,11 @@ pub(crate) fn show_downloads_page(
                 pos2(search_rect.left() + 16.0, search_rect.center().y),
                 IconKind::Search,
                 14.5,
-                if is_focused { p.accent } else { p.text_secondary },
+                if is_focused {
+                    p.accent
+                } else {
+                    p.text_secondary
+                },
             );
             let edit_rect = Rect::from_min_max(
                 pos2(search_rect.left() + 32.0, search_rect.top()),
@@ -216,9 +224,13 @@ pub(crate) fn show_downloads_page(
                                     }
                                 }
                                 ui.add_space(6.0);
-                                let (dv, _) = ui.allocate_exact_size(Vec2::new(1.0, 18.0), Sense::hover());
+                                let (dv, _) =
+                                    ui.allocate_exact_size(Vec2::new(1.0, 18.0), Sense::hover());
                                 ui.painter().line_segment(
-                                    [pos2(dv.center().x, dv.top()), pos2(dv.center().x, dv.bottom())],
+                                    [
+                                        pos2(dv.center().x, dv.top()),
+                                        pos2(dv.center().x, dv.bottom()),
+                                    ],
                                     Stroke::new(1.0, p.border_contrast),
                                 );
                                 ui.add_space(6.0);
@@ -331,12 +343,7 @@ pub(crate) fn show_downloads_page(
         });
 }
 
-fn show_download_card(
-    ui: &mut Ui,
-    p: &Palette,
-    dl: &DownloadEntry,
-    actions: &mut Vec<UiAction>,
-) {
+fn show_download_card(ui: &mut Ui, p: &Palette, dl: &DownloadEntry, actions: &mut Vec<UiAction>) {
     let is_deleted = dl.is_deleted();
     let is_canceled = dl.state == DownloadState::Canceled;
     let is_active = dl.state == DownloadState::InProgress;
@@ -344,8 +351,7 @@ fn show_download_card(
 
     let card_h = if is_active { 66.0 } else { 56.0 };
     let card_w = ui.available_width();
-    let (card_rect, card_resp) =
-        ui.allocate_exact_size(Vec2::new(card_w, card_h), Sense::hover());
+    let (card_rect, card_resp) = ui.allocate_exact_size(Vec2::new(card_w, card_h), Sense::hover());
 
     let hover_t = ui.ctx().animate_bool_with_time(
         Id::unique(("dl_card_hov", dl.id)),
@@ -375,10 +381,22 @@ fn show_download_card(
     let badge_bg = Color32::from_rgba_unmultiplied(icon_tint.r(), icon_tint.g(), icon_tint.b(), 28);
     ui.painter()
         .rect_filled(badge_rect, CornerRadius::same(7), badge_bg);
-    icons::paint_sized(ui.painter(), badge_rect.center(), icon_kind, 17.0, icon_tint);
+    icons::paint_sized(
+        ui.painter(),
+        badge_rect.center(),
+        icon_kind,
+        17.0,
+        icon_tint,
+    );
 
     // Right-side action buttons area
-    let action_area_w = if is_active { 132.0 } else if file_exists { 104.0 } else { 72.0 };
+    let action_area_w = if is_active {
+        132.0
+    } else if file_exists {
+        104.0
+    } else {
+        72.0
+    };
     let actions_rect = Rect::from_min_max(
         pos2(card_rect.right() - action_area_w - 10.0, card_rect.top()),
         pos2(card_rect.right() - 10.0, card_rect.bottom()),
@@ -389,8 +407,14 @@ fn show_download_card(
             .layout(egui::Layout::right_to_left(Align::Center)),
     );
     act_ui.spacing_mut().item_spacing.x = 4.0;
-    if dl_action_icon_btn(&mut act_ui, p, ("dl_rm", dl.id), IconKind::Close, "Remove from history")
-        .clicked()
+    if dl_action_icon_btn(
+        &mut act_ui,
+        p,
+        ("dl_rm", dl.id),
+        IconKind::Close,
+        "Remove from history",
+    )
+    .clicked()
     {
         actions.push(UiAction::RemoveDownload(dl.id));
     }
@@ -406,8 +430,14 @@ fn show_download_card(
         {
             actions.push(UiAction::DownloadPause(dl.id));
         }
-        if dl_action_icon_btn(&mut act_ui, p, ("dl_can", dl.id), IconKind::Close, "Cancel download")
-            .clicked()
+        if dl_action_icon_btn(
+            &mut act_ui,
+            p,
+            ("dl_can", dl.id),
+            IconKind::Close,
+            "Cancel download",
+        )
+        .clicked()
         {
             actions.push(UiAction::DownloadCancel(dl.id));
         }
@@ -452,7 +482,10 @@ fn show_download_card(
             let short_name = if dl.filename.chars().count() > max_name_chars {
                 format!(
                     "{}...",
-                    dl.filename.chars().take(max_name_chars - 3).collect::<String>()
+                    dl.filename
+                        .chars()
+                        .take(max_name_chars - 3)
+                        .collect::<String>()
                 )
             } else {
                 dl.filename.clone()

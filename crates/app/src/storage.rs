@@ -49,7 +49,11 @@ pub fn reorder_root_bookmark(bookmarks: &mut [Bookmark], url: &str, target_root_
         .iter()
         .enumerate()
         .filter(|(_, b)| {
-            b.pinned_to_bar && b.folder.as_deref().and_then(normalize_folder_path).is_none()
+            b.pinned_to_bar
+                && b.folder
+                    .as_deref()
+                    .and_then(normalize_folder_path)
+                    .is_none()
         })
         .map(|(i, _)| i)
         .collect();
@@ -619,6 +623,16 @@ pub struct SessionTab {
     pub protected: bool,
 }
 
+/// A saved collapsible tab group within a workspace in `session.json`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionTabGroup {
+    pub id: u64,
+    pub name: String,
+    pub color: [u8; 3],
+    pub collapsed: bool,
+    pub tab_indices: Vec<usize>,
+}
+
 /// A saved workspace in `session.json`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SessionWorkspace {
@@ -627,6 +641,8 @@ pub struct SessionWorkspace {
     pub active_tab_index: Option<usize>,
     #[serde(default)]
     pub exempt_from_discard: bool,
+    #[serde(default)]
+    pub tab_groups: Vec<SessionTabGroup>,
 }
 
 /// A saved Essential slot in `session.json`.
@@ -964,10 +980,7 @@ pub fn parse_passwords_csv(csv: &str) -> Vec<SavedCredential> {
             .get(ui_col)
             .map(|s| s.trim().to_owned())
             .unwrap_or_default();
-        let password = row
-            .get(pi_col)
-            .map(|s| s.to_owned())
-            .unwrap_or_default();
+        let password = row.get(pi_col).map(|s| s.to_owned()).unwrap_or_default();
         if origin.is_empty() && username.is_empty() {
             continue;
         }
@@ -1068,7 +1081,10 @@ mod tests {
     fn clear_data_time_range_cutoffs() {
         let now = 10_000_000;
         assert_eq!(ClearDataTimeRange::AllTime.cutoff_unix_secs(now), 0);
-        assert_eq!(ClearDataTimeRange::LastHour.cutoff_unix_secs(now), now - 3_600);
+        assert_eq!(
+            ClearDataTimeRange::LastHour.cutoff_unix_secs(now),
+            now - 3_600
+        );
         assert_eq!(
             ClearDataTimeRange::Last24Hours.cutoff_unix_secs(now),
             now - 86_400

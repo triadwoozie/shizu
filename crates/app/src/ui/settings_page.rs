@@ -119,143 +119,129 @@ pub fn show_settings_page(
     let total_rect = ui.available_rect_before_wrap();
     let rail_width = 220.0;
 
-    ui.allocate_ui_with_layout(
-        total_rect.size(),
-        Layout::left_to_right(Align::Min),
-        |ui| {
-            // Left navigation rail (220px wide, 16px horizontal padding, version pinned at bottom)
-            ui.allocate_ui_with_layout(
-                Vec2::new(rail_width, total_rect.height()),
-                Layout::top_down(Align::Min),
-                |ui| {
-                    Frame::new()
-                        .inner_margin(Margin::symmetric(16, 24))
-                        .show(ui, |ui| {
-                            ui.set_width(rail_width - 32.0);
-                            ui.label(
-                                RichText::new("Settings")
-                                    .size(18.0)
-                                    .strong()
-                                    .color(p.text_primary),
+    ui.allocate_ui_with_layout(total_rect.size(), Layout::left_to_right(Align::Min), |ui| {
+        // Left navigation rail (220px wide, 16px horizontal padding, version pinned at bottom)
+        ui.allocate_ui_with_layout(
+            Vec2::new(rail_width, total_rect.height()),
+            Layout::top_down(Align::Min),
+            |ui| {
+                Frame::new()
+                    .inner_margin(Margin::symmetric(16, 24))
+                    .show(ui, |ui| {
+                        ui.set_width(rail_width - 32.0);
+                        ui.label(
+                            RichText::new("Settings")
+                                .size(18.0)
+                                .strong()
+                                .color(p.text_primary),
+                        );
+                        ui.add_space(16.0);
+
+                        for &cat in SettingsCategory::ALL {
+                            let selected = !searching && page_state.settings_category == cat;
+                            let (rect, resp) = ui.allocate_exact_size(
+                                Vec2::new(rail_width - 32.0, 32.0),
+                                Sense::click(),
                             );
-                            ui.add_space(16.0);
-
-                            for &cat in SettingsCategory::ALL {
-                                let selected = !searching && page_state.settings_category == cat;
-                                let (rect, resp) = ui.allocate_exact_size(
-                                    Vec2::new(rail_width - 32.0, 32.0),
-                                    Sense::click(),
-                                );
-                                let hover_t = ui.ctx().animate_bool_with_time(
-                                    Id::unique(("set_rail", cat as u8)),
-                                    resp.hovered() && !selected,
-                                    0.12,
-                                );
-                                let bg = if selected {
-                                    p.surface_active
-                                } else {
-                                    lerp_color(Color32::TRANSPARENT, p.surface_hover, hover_t)
-                                };
-                                if bg != Color32::TRANSPARENT {
-                                    ui.painter().rect_filled(
-                                        rect,
-                                        CornerRadius::same(6),
-                                        bg,
-                                    );
-                                }
-                                if selected {
-                                    // Clean highlight fill + icon tint without a vertical side pill.
-                                }
-
-                                let fg = if selected {
-                                    p.text_primary
-                                } else if resp.hovered() {
-                                    p.text_primary
-                                } else {
-                                    p.text_secondary
-                                };
-                                icons::paint(
-                                    ui,
-                                    pos2(rect.left() + 18.0, rect.center().y),
-                                    cat.icon(),
-                                    if selected { p.accent } else { fg },
-                                );
-                                ui.painter().text(
-                                    pos2(rect.left() + 36.0, rect.center().y),
-                                    egui::Align2::LEFT_CENTER,
-                                    cat.label(),
-                                    egui::FontId::proportional(13.0),
-                                    fg,
-                                );
-                                if resp.clicked() {
-                                    page_state.settings_category = cat;
-                                    page_state.settings_search.clear();
-                                }
-                                ui.add_space(2.0);
+                            let hover_t = ui.ctx().animate_bool_with_time(
+                                Id::unique(("set_rail", cat as u8)),
+                                resp.hovered() && !selected,
+                                0.12,
+                            );
+                            let bg = if selected {
+                                p.surface_active
+                            } else {
+                                lerp_color(Color32::TRANSPARENT, p.surface_hover, hover_t)
+                            };
+                            if bg != Color32::TRANSPARENT {
+                                ui.painter().rect_filled(rect, CornerRadius::same(6), bg);
+                            }
+                            if selected {
+                                // Clean highlight fill + icon tint without a vertical side pill.
                             }
 
-                            ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-                                ui.add_space(4.0);
-                            });
+                            let fg = if selected {
+                                p.text_primary
+                            } else if resp.hovered() {
+                                p.text_primary
+                            } else {
+                                p.text_secondary
+                            };
+                            icons::paint(
+                                ui,
+                                pos2(rect.left() + 18.0, rect.center().y),
+                                cat.icon(),
+                                if selected { p.accent } else { fg },
+                            );
+                            ui.painter().text(
+                                pos2(rect.left() + 36.0, rect.center().y),
+                                egui::Align2::LEFT_CENTER,
+                                cat.label(),
+                                egui::FontId::proportional(13.0),
+                                fg,
+                            );
+                            if resp.clicked() {
+                                page_state.settings_category = cat;
+                                page_state.settings_search.clear();
+                            }
+                            ui.add_space(2.0);
+                        }
+
+                        ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                            ui.add_space(4.0);
                         });
-                },
-            );
+                    });
+            },
+        );
 
-            // Subtle vertical rail divider
-            let x = total_rect.left() + rail_width;
-            ui.painter().line_segment(
-                [pos2(x, total_rect.top()), pos2(x, total_rect.bottom())],
-                Stroke::new(1.0, p.border),
-            );
+        // Subtle vertical rail divider
+        let x = total_rect.left() + rail_width;
+        ui.painter().line_segment(
+            [pos2(x, total_rect.top()), pos2(x, total_rect.bottom())],
+            Stroke::new(1.0, p.border),
+        );
 
-            // Main content pane
-            ScrollArea::vertical()
-                .id_salt(Id::unique("settings_main_scroll"))
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    Frame::new()
-                        .inner_margin(Margin::symmetric(32, 24))
-                        .show(ui, |ui| {
-                            let avail = ui.available_width();
-                            let col_w = avail.min(680.0);
-                            let side_pad = ((avail - col_w) * 0.5).max(0.0);
-                            ui.horizontal(|ui| {
-                                if side_pad > 0.0 {
-                                    ui.add_space(side_pad);
+        // Main content pane
+        ScrollArea::vertical()
+            .id_salt(Id::unique("settings_main_scroll"))
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                Frame::new()
+                    .inner_margin(Margin::symmetric(32, 24))
+                    .show(ui, |ui| {
+                        let avail = ui.available_width();
+                        let col_w = avail.min(680.0);
+                        let side_pad = ((avail - col_w) * 0.5).max(0.0);
+                        ui.horizontal(|ui| {
+                            if side_pad > 0.0 {
+                                ui.add_space(side_pad);
+                            }
+                            ui.vertical(|ui| {
+                                ui.set_width(col_w);
+                                show_search_bar(ui, p, page_state);
+                                ui.add_space(20.0);
+
+                                if searching {
+                                    show_search_results(
+                                        ui, &q, config, adblock, p, page_state, actions,
+                                    );
+                                } else {
+                                    show_selected_category(
+                                        ui,
+                                        page_state.settings_category,
+                                        config,
+                                        adblock,
+                                        p,
+                                        credentials,
+                                        page_state,
+                                        actions,
+                                    );
                                 }
-                                ui.vertical(|ui| {
-                                    ui.set_width(col_w);
-                                    show_search_bar(ui, p, page_state);
-                                    ui.add_space(20.0);
-
-                                    if searching {
-                                        show_search_results(
-                                            ui,
-                                            &q,
-                                            config,
-                                            adblock,
-                                            p,
-                                            page_state,
-                                            actions,
-                                        );
-                                    } else {
-                                        show_selected_category(
-                                            ui,
-                                            page_state.settings_category,
-                                            config,
-                                            adblock,
-                                            p,
-                                            credentials,
-                                            page_state,
-                                            actions,
-                                        );
-                                    }
-                                });
                             });
                         });
-                });
-        },
-    );
+                    });
+            });
+    });
 }
 
 fn show_search_bar(ui: &mut Ui, p: &Palette, page_state: &mut InternalPageState) {
@@ -357,8 +343,12 @@ fn show_selected_category(
     let anim_cat_id = Id::unique("settings_last_cat");
     let anim_time_id = Id::unique("settings_cat_changed_at");
     let now = ui.ctx().input(|i| i.time);
-    let last_cat = ui.ctx().data(|d| d.get_temp::<u8>(anim_cat_id).unwrap_or(cat as u8));
-    let mut changed_at = ui.ctx().data(|d| d.get_temp::<f64>(anim_time_id).unwrap_or(now - 1.0));
+    let last_cat = ui
+        .ctx()
+        .data(|d| d.get_temp::<u8>(anim_cat_id).unwrap_or(cat as u8));
+    let mut changed_at = ui
+        .ctx()
+        .data(|d| d.get_temp::<f64>(anim_time_id).unwrap_or(now - 1.0));
     if last_cat != cat as u8 {
         changed_at = now;
         ui.ctx().data_mut(|d| {
@@ -428,7 +418,10 @@ fn settings_card(ui: &mut Ui, p: &Palette, add_contents: impl FnOnce(&mut Ui)) {
 fn row_divider(ui: &mut Ui, p: &Palette) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
     ui.painter().line_segment(
-        [pos2(rect.left(), rect.center().y), pos2(rect.right(), rect.center().y)],
+        [
+            pos2(rect.left(), rect.center().y),
+            pos2(rect.right(), rect.center().y),
+        ],
         Stroke::new(1.0, p.border),
     );
 }
@@ -461,19 +454,11 @@ fn settings_row_reserved(
                 ui.vertical(|ui| {
                     ui.set_width(left_w);
                     ui.set_max_width(left_w);
-                    ui.label(
-                        RichText::new(title)
-                            .size(13.5)
-                            .color(p.text_primary),
-                    );
+                    ui.label(RichText::new(title).size(13.5).color(p.text_primary));
                     if let Some(sub) = subtitle {
                         ui.add(
-                            egui::Label::new(
-                                RichText::new(sub)
-                                    .size(12.0)
-                                    .color(p.text_secondary),
-                            )
-                            .wrap(),
+                            egui::Label::new(RichText::new(sub).size(12.0).color(p.text_secondary))
+                                .wrap(),
                         );
                     }
                 });
@@ -500,7 +485,8 @@ fn appearance_slider(
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
         let track_w = 160.0;
-        let (rect, resp) = ui.allocate_exact_size(Vec2::new(track_w, 22.0), Sense::click_and_drag());
+        let (rect, resp) =
+            ui.allocate_exact_size(Vec2::new(track_w, 22.0), Sense::click_and_drag());
         let cy = rect.center().y;
         let pad_x = 7.0;
         let usable_w = (track_w - pad_x * 2.0).max(1.0);
@@ -522,11 +508,13 @@ fn appearance_slider(
             pos2(rect.left() + pad_x, cy - 2.0),
             pos2(rect.right() - pad_x, cy + 2.0),
         );
-        ui.painter().rect_filled(track_r, CornerRadius::same(2), p.surface_active);
+        ui.painter()
+            .rect_filled(track_r, CornerRadius::same(2), p.surface_active);
 
         let thumb_x = track_r.left() + usable_w * frac;
         let fill_r = Rect::from_min_max(track_r.min, pos2(thumb_x, track_r.bottom()));
-        ui.painter().rect_filled(fill_r, CornerRadius::same(2), p.accent);
+        ui.painter()
+            .rect_filled(fill_r, CornerRadius::same(2), p.accent);
 
         let hov_t = ui.ctx().animate_bool_with_time(
             Id::unique(("app_slider_hov", id_salt)),
@@ -534,8 +522,10 @@ fn appearance_slider(
             0.075,
         );
         let thumb_r = 6.0 + hov_t * 1.2;
-        ui.painter().circle_filled(pos2(thumb_x, cy), thumb_r, p.accent);
-        ui.painter().circle_stroke(pos2(thumb_x, cy), thumb_r, Stroke::new(1.5, Color32::WHITE));
+        ui.painter()
+            .circle_filled(pos2(thumb_x, cy), thumb_r, p.accent);
+        ui.painter()
+            .circle_stroke(pos2(thumb_x, cy), thumb_r, Stroke::new(1.5, Color32::WHITE));
 
         let shown = updated.unwrap_or(value);
         ui.allocate_ui(Vec2::new(44.0, 20.0), |ui| {
@@ -697,8 +687,7 @@ fn show_cat_profiles(
                         .unwrap_or('D')
                         .to_ascii_uppercase()
                         .to_string();
-                    let (avatar_r, _) =
-                        ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover());
+                    let (avatar_r, _) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover());
                     ui.painter().circle_filled(avatar_r.center(), 19.0, color);
                     ui.painter().text(
                         avatar_r.center(),
@@ -709,9 +698,7 @@ fn show_cat_profiles(
                     );
                     ui.add_space(12.0);
                     ui.vertical(|ui| {
-                        let name = running_prof
-                            .map(|pr| pr.name.as_str())
-                            .unwrap_or("Default");
+                        let name = running_prof.map(|pr| pr.name.as_str()).unwrap_or("Default");
                         ui.label(
                             RichText::new(name)
                                 .size(15.0)
@@ -734,11 +721,9 @@ fn show_cat_profiles(
                         .map(|pr| pr.name.as_str())
                         .unwrap_or(reg.active_profile_id.as_str());
                     ui.label(
-                        RichText::new(format!(
-                            "Restart Shizu to switch to \"{target_name}\"."
-                        ))
-                        .size(12.0)
-                        .color(p.accent),
+                        RichText::new(format!("Restart Shizu to switch to \"{target_name}\"."))
+                            .size(12.0)
+                            .color(p.accent),
                     );
                 }
             });
@@ -971,7 +956,10 @@ fn show_cat_get_started(
                             StartupBehavior::RestoreSession,
                             StartupBehavior::SpecificUrl,
                         ] {
-                            if ui.selectable_value(&mut current, opt, opt.label()).clicked() {
+                            if ui
+                                .selectable_value(&mut current, opt, opt.label())
+                                .clicked()
+                            {
                                 actions.push(UiAction::SetStartupBehavior(opt));
                             }
                         }
@@ -1066,7 +1054,11 @@ fn show_cat_get_started(
                     || page_state.import_tabs
                     || page_state.import_cookies
                     || page_state.import_passwords;
-                if ui.add_enabled_ui(any, |ui| action_button(ui, p, "Import now", true)).inner.clicked() {
+                if ui
+                    .add_enabled_ui(any, |ui| action_button(ui, p, "Import now", true))
+                    .inner
+                    .clicked()
+                {
                     actions.push(UiAction::ImportFromBrowser {
                         profile_idx: page_state.import_selected_idx,
                         bookmarks: page_state.import_bookmarks,
@@ -1094,30 +1086,31 @@ fn show_cat_get_started(
     });
 }
 
-fn show_cat_appearance(
-    ui: &mut Ui,
-    config: &UiConfig,
-    p: &Palette,
-    actions: &mut Vec<UiAction>,
-) {
+fn show_cat_appearance(ui: &mut Ui, config: &UiConfig, p: &Palette, actions: &mut Vec<UiAction>) {
     settings_card(ui, p, |ui| {
-        settings_row(ui, p, "Tab layout", Some("Sidebar or classic horizontal strip"), |ui| {
-            let mut cur = config.tab_layout;
-            ComboBox::from_id_salt(Id::unique("combo_layout"))
-                .selected_text(cur.label())
-                .width(180.0)
-                .show_ui(ui, |ui| {
-                    for opt in [
-                        TabLayout::TopbarWithVerticalTabs,
-                        TabLayout::VerticalSidebar,
-                        TabLayout::HorizontalTopBar,
-                    ] {
-                        if ui.selectable_value(&mut cur, opt, opt.label()).clicked() {
-                            actions.push(UiAction::SetTabLayout(opt));
+        settings_row(
+            ui,
+            p,
+            "Tab layout",
+            Some("Sidebar or classic horizontal strip"),
+            |ui| {
+                let mut cur = config.tab_layout;
+                ComboBox::from_id_salt(Id::unique("combo_layout"))
+                    .selected_text(cur.label())
+                    .width(180.0)
+                    .show_ui(ui, |ui| {
+                        for opt in [
+                            TabLayout::TopbarWithVerticalTabs,
+                            TabLayout::VerticalSidebar,
+                            TabLayout::HorizontalTopBar,
+                        ] {
+                            if ui.selectable_value(&mut cur, opt, opt.label()).clicked() {
+                                actions.push(UiAction::SetTabLayout(opt));
+                            }
                         }
-                    }
-                });
-        });
+                    });
+            },
+        );
         row_divider(ui, p);
 
         settings_row(
@@ -1170,19 +1163,25 @@ fn show_cat_appearance(
         );
         row_divider(ui, p);
 
-        settings_row(ui, p, "Theme", Some("Translucent chrome color scheme"), |ui| {
-            let mut cur = config.theme;
-            ComboBox::from_id_salt(Id::unique("combo_theme"))
-                .selected_text(cur.label())
-                .width(140.0)
-                .show_ui(ui, |ui| {
-                    for opt in [ThemeMode::PureBlack, ThemeMode::Dark, ThemeMode::Light] {
-                        if ui.selectable_value(&mut cur, opt, opt.label()).clicked() {
-                            actions.push(UiAction::SetTheme(opt));
+        settings_row(
+            ui,
+            p,
+            "Theme",
+            Some("Translucent chrome color scheme"),
+            |ui| {
+                let mut cur = config.theme;
+                ComboBox::from_id_salt(Id::unique("combo_theme"))
+                    .selected_text(cur.label())
+                    .width(140.0)
+                    .show_ui(ui, |ui| {
+                        for opt in [ThemeMode::PureBlack, ThemeMode::Dark, ThemeMode::Light] {
+                            if ui.selectable_value(&mut cur, opt, opt.label()).clicked() {
+                                actions.push(UiAction::SetTheme(opt));
+                            }
                         }
-                    }
-                });
-        });
+                    });
+            },
+        );
         row_divider(ui, p);
 
         // Unified Theme style dropdown (keeps Appearance clean instead of showing all engines at once)
@@ -1333,7 +1332,11 @@ fn show_cat_appearance(
                         && action_button(
                             ui,
                             p,
-                            if editing_stickers { "Done" } else { "Edit mode" },
+                            if editing_stickers {
+                                "Done"
+                            } else {
+                                "Edit mode"
+                            },
                             editing_stickers,
                         )
                         .clicked()
@@ -1421,12 +1424,10 @@ fn show_cat_appearance(
                         |ui| {
                             ui.spacing_mut().item_spacing.x = 8.0;
                             let hex_id = Id::unique("custom_accent_hex_draft");
-                            let mut draft = ui
-                                .ctx()
-                                .data(|d| {
-                                    d.get_temp::<String>(hex_id)
-                                        .unwrap_or_else(|| config.custom_accent_hex.clone())
-                                });
+                            let mut draft = ui.ctx().data(|d| {
+                                d.get_temp::<String>(hex_id)
+                                    .unwrap_or_else(|| config.custom_accent_hex.clone())
+                            });
                             let resp = ui.add(
                                 TextEdit::singleline(&mut draft)
                                     .hint_text("#5E9BFF")
@@ -1436,13 +1437,25 @@ fn show_cat_appearance(
                             if let Some([r, g, b]) = crate::config::parse_accent_hex(&draft) {
                                 let (pr, _) =
                                     ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
-                                ui.painter()
-                                    .circle_filled(pr.center(), 8.0, Color32::from_rgb(r, g, b));
-                                if (resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
-                                    || action_button(ui, p, "Apply", config.accent == AccentPreset::Custom)
-                                        .clicked()
+                                ui.painter().circle_filled(
+                                    pr.center(),
+                                    8.0,
+                                    Color32::from_rgb(r, g, b),
+                                );
+                                if (resp.lost_focus()
+                                    && ui.input(|i| i.key_pressed(egui::Key::Enter)))
+                                    || action_button(
+                                        ui,
+                                        p,
+                                        "Apply",
+                                        config.accent == AccentPreset::Custom,
+                                    )
+                                    .clicked()
                                 {
-                                    let normalized = format!("#{}", draft.trim().trim_start_matches('#').to_ascii_uppercase());
+                                    let normalized = format!(
+                                        "#{}",
+                                        draft.trim().trim_start_matches('#').to_ascii_uppercase()
+                                    );
                                     actions.push(UiAction::SetCustomAccentHex(normalized));
                                 }
                             } else {
@@ -1481,11 +1494,17 @@ fn show_cat_appearance(
         });
         row_divider(ui, p);
 
-        settings_row(ui, p, "Show sidebar button", Some("Toggle sidebar button in horizontal toolbar (Ctrl+B still works)"), |ui| {
-            if pill_toggle(ui, p, "tog_sb_btn", config.show_sidebar_button).clicked() {
-                actions.push(UiAction::ToggleShowSidebarButton);
-            }
-        });
+        settings_row(
+            ui,
+            p,
+            "Show sidebar button",
+            Some("Toggle sidebar button in horizontal toolbar (Ctrl+B still works)"),
+            |ui| {
+                if pill_toggle(ui, p, "tog_sb_btn", config.show_sidebar_button).clicked() {
+                    actions.push(UiAction::ToggleShowSidebarButton);
+                }
+            },
+        );
         row_divider(ui, p);
 
         settings_row(
@@ -1629,23 +1648,59 @@ fn show_cat_appearance(
         });
         row_divider(ui, p);
 
-        settings_row(ui, p, "Density", Some("Single chrome spacing scale (Comfortable / Default / Compact)"), |ui| {
-            let mut cur = config.ui_density;
-            ComboBox::from_id_salt(Id::unique("combo_ui_density"))
-                .selected_text(cur.label())
-                .width(132.0)
-                .show_ui(ui, |ui| {
-                    for opt in [
-                        crate::config::UiDensity::Relaxed,
-                        crate::config::UiDensity::Normal,
-                        crate::config::UiDensity::Tight,
-                    ] {
-                        if ui.selectable_value(&mut cur, opt, opt.label()).clicked() {
-                            actions.push(UiAction::SetUiDensity(opt));
-                        }
-                    }
-                });
+        settings_row(
+            ui,
+            p,
+            "UI scale",
+            Some("Scales browser chrome globally (web-page zoom remains independent)"),
+            |ui| {
+                let mut scale = crate::config::clamp_ui_scale(config.ui_scale);
+                let slider_resp = ui.add(
+                    egui::Slider::new(&mut scale, 0.75..=2.0)
+                        .step_by(0.05)
+                        .custom_formatter(|v, _| format!("{}%", (v * 100.0).round() as i32)),
+                );
+                if slider_resp.changed() {
+                    actions.push(UiAction::SetUiScale(crate::config::clamp_ui_scale(scale)));
+                }
+            },
+        );
+        ui.horizontal_wrapped(|ui| {
+            ui.add_space(16.0);
+            for preset in [1.0_f32, 1.1, 1.25, 1.5, 1.75, 2.0] {
+                let pct = (preset * 100.0).round() as i32;
+                let active = (config.ui_scale - preset).abs() < 0.01;
+                if action_button(ui, p, &format!("{pct}%"), active).clicked() {
+                    actions.push(UiAction::SetUiScale(preset));
+                }
+            }
         });
+        ui.add_space(6.0);
+        row_divider(ui, p);
+
+        settings_row(
+            ui,
+            p,
+            "Density",
+            Some("Single chrome spacing scale (Comfortable / Default / Compact)"),
+            |ui| {
+                let mut cur = config.ui_density;
+                ComboBox::from_id_salt(Id::unique("combo_ui_density"))
+                    .selected_text(cur.label())
+                    .width(132.0)
+                    .show_ui(ui, |ui| {
+                        for opt in [
+                            crate::config::UiDensity::Relaxed,
+                            crate::config::UiDensity::Normal,
+                            crate::config::UiDensity::Tight,
+                        ] {
+                            if ui.selectable_value(&mut cur, opt, opt.label()).clicked() {
+                                actions.push(UiAction::SetUiDensity(opt));
+                            }
+                        }
+                    });
+            },
+        );
         row_divider(ui, p);
 
         settings_row_reserved(
@@ -1680,7 +1735,6 @@ fn show_cat_appearance(
         });
     });
 }
-
 
 fn show_cat_shields(
     ui: &mut Ui,
@@ -1740,21 +1794,27 @@ fn show_cat_shields(
         });
         row_divider(ui, p);
 
-        settings_row(ui, p, "Site allowlist", Some("Hosts where Shields are paused"), |ui| {
-            if action_button(ui, p, "Add host", false).clicked() {
-                let host = page_state.new_allowlist_host.trim().to_ascii_lowercase();
-                if !host.is_empty() {
-                    adblock.set_allowlisted(&host, true);
-                    page_state.new_allowlist_host.clear();
+        settings_row(
+            ui,
+            p,
+            "Site allowlist",
+            Some("Hosts where Shields are paused"),
+            |ui| {
+                if action_button(ui, p, "Add host", false).clicked() {
+                    let host = page_state.new_allowlist_host.trim().to_ascii_lowercase();
+                    if !host.is_empty() {
+                        adblock.set_allowlisted(&host, true);
+                        page_state.new_allowlist_host.clear();
+                    }
                 }
-            }
-            ui.add_space(6.0);
-            ui.add(
-                TextEdit::singleline(&mut page_state.new_allowlist_host)
-                    .hint_text("example.com")
-                    .desired_width(160.0),
-            );
-        });
+                ui.add_space(6.0);
+                ui.add(
+                    TextEdit::singleline(&mut page_state.new_allowlist_host)
+                        .hint_text("example.com")
+                        .desired_width(160.0),
+                );
+            },
+        );
 
         let hosts = adblock.allowlisted_hosts();
         for host in hosts {
@@ -1903,30 +1963,103 @@ fn show_cat_privacy(
         );
         row_divider(ui, p);
 
-        settings_row(ui, p, "Clear browsing data", Some("Select items and time range to remove"), |ui| {
-            egui::ComboBox::from_id_salt("clear_data_time_range")
-                .selected_text(page_state.clear_time_range.label())
-                .width(120.0)
-                .show_ui(ui, |ui| {
-                    for range in crate::storage::ClearDataTimeRange::ALL {
-                        ui.selectable_value(&mut page_state.clear_time_range, range, range.label());
-                    }
-                });
-            if action_button(ui, p, "Clear selected", true).clicked() {
-                actions.push(UiAction::ClearBrowsingDataSelective {
-                    history: page_state.clear_history,
-                    bookmarks: page_state.clear_bookmarks,
-                    downloads: page_state.clear_downloads,
-                    favicons: page_state.clear_favicons,
-                    cef_cache: page_state.clear_cef_cache,
-                    time_range: page_state.clear_time_range,
-                });
-            }
-        });
+        settings_row(
+            ui,
+            p,
+            "Network / Proxy (restart required)",
+            Some("Route traffic through System, Custom HTTP/SOCKS5, or local Tor SOCKS5"),
+            |ui| {
+                let mut cur = config.proxy_mode;
+                ComboBox::from_id_salt(Id::unique("combo_proxy_mode"))
+                    .selected_text(cur.label())
+                    .width(176.0)
+                    .show_ui(ui, |ui| {
+                        for opt in [
+                            crate::config::ProxyMode::System,
+                            crate::config::ProxyMode::Custom,
+                            crate::config::ProxyMode::Tor,
+                        ] {
+                            if ui.selectable_value(&mut cur, opt, opt.label()).clicked() {
+                                actions.push(UiAction::SetProxyMode(opt));
+                            }
+                        }
+                    });
+            },
+        );
+        if config.proxy_mode == crate::config::ProxyMode::Custom {
+            ui.horizontal(|ui| {
+                ui.add_space(16.0);
+                let mut addr = config.proxy_address.clone();
+                let resp = ui.add(
+                    egui::TextEdit::singleline(&mut addr)
+                        .hint_text("socks5://127.0.0.1:1080 or http://host:port")
+                        .desired_width(280.0),
+                );
+                if resp.changed() {
+                    actions.push(UiAction::SetProxyAddress(addr));
+                }
+            });
+            ui.add_space(6.0);
+        } else if config.proxy_mode == crate::config::ProxyMode::Tor {
+            let listening = crate::config::is_tor_daemon_listening();
+            ui.horizontal(|ui| {
+                ui.add_space(16.0);
+                let (msg, color) = if listening {
+                    (
+                        "Tor daemon detected on 127.0.0.1:9050",
+                        Color32::from_rgb(0x80, 0xE5, 0xC3),
+                    )
+                } else {
+                    (
+                        "Local Tor daemon not detected on 127.0.0.1:9050",
+                        Color32::from_rgb(0xFF, 0xB8, 0x6C),
+                    )
+                };
+                ui.label(RichText::new(msg).size(11.5).color(color));
+            });
+            ui.add_space(6.0);
+        }
+        row_divider(ui, p);
+
+        settings_row(
+            ui,
+            p,
+            "Clear browsing data",
+            Some("Select items and time range to remove"),
+            |ui| {
+                egui::ComboBox::from_id_salt("clear_data_time_range")
+                    .selected_text(page_state.clear_time_range.label())
+                    .width(120.0)
+                    .show_ui(ui, |ui| {
+                        for range in crate::storage::ClearDataTimeRange::ALL {
+                            ui.selectable_value(
+                                &mut page_state.clear_time_range,
+                                range,
+                                range.label(),
+                            );
+                        }
+                    });
+                if action_button(ui, p, "Clear selected", true).clicked() {
+                    actions.push(UiAction::ClearBrowsingDataSelective {
+                        history: page_state.clear_history,
+                        bookmarks: page_state.clear_bookmarks,
+                        downloads: page_state.clear_downloads,
+                        favicons: page_state.clear_favicons,
+                        cef_cache: page_state.clear_cef_cache,
+                        time_range: page_state.clear_time_range,
+                    });
+                }
+            },
+        );
         nested_checkbox(ui, p, &mut page_state.clear_history, "Browsing history");
         nested_checkbox(ui, p, &mut page_state.clear_downloads, "Download history");
         nested_checkbox(ui, p, &mut page_state.clear_favicons, "Favicon cache");
-        nested_checkbox(ui, p, &mut page_state.clear_cef_cache, "Cookies & CEF cache");
+        nested_checkbox(
+            ui,
+            p,
+            &mut page_state.clear_cef_cache,
+            "Cookies & CEF cache",
+        );
         nested_checkbox(ui, p, &mut page_state.clear_bookmarks, "Bookmarks");
         row_divider(ui, p);
 
@@ -1966,8 +2099,8 @@ fn show_cat_privacy(
             },
         );
         row_divider(ui, p);
-        let status_opt = (!page_state.vault_status.is_empty())
-            .then_some(page_state.vault_status.as_str());
+        let status_opt =
+            (!page_state.vault_status.is_empty()).then_some(page_state.vault_status.as_str());
         if page_state.vault_encrypted && !page_state.vault_locked {
             settings_row(ui, p, "Vault unlocked", status_opt, |ui| {
                 if action_button(ui, p, "Lock vault", false).clicked() {
@@ -2038,14 +2171,17 @@ fn show_cat_privacy(
             ui,
             p,
             "Vault auto-lock",
-            Some("Automatically lock encrypted vault and wipe in-memory passwords after inactivity"),
+            Some(
+                "Automatically lock encrypted vault and wipe in-memory passwords after inactivity",
+            ),
             |ui| {
                 let mut selected = config.vault_auto_lock_minutes;
                 egui::ComboBox::from_id_salt("vault_auto_lock_combo")
                     .selected_text(cur_lock_label)
                     .width(96.0)
                     .show_ui(ui, |ui| {
-                        for (val, lbl) in [(0, "Off"), (5, "5 min"), (15, "15 min"), (60, "60 min")] {
+                        for (val, lbl) in [(0, "Off"), (5, "5 min"), (15, "15 min"), (60, "60 min")]
+                        {
                             if ui.selectable_value(&mut selected, val, lbl).clicked() {
                                 actions.push(UiAction::SetVaultAutoLockMinutes(val));
                             }
@@ -2056,7 +2192,8 @@ fn show_cat_privacy(
         row_divider(ui, p);
 
         let backup_sub = if page_state.backup_status.is_empty() {
-            "Single encrypted .shizu-backup (settings + bookmarks + session + credentials)".to_owned()
+            "Single encrypted .shizu-backup (settings + bookmarks + session + credentials)"
+                .to_owned()
         } else {
             page_state.backup_status.clone()
         };
@@ -2120,20 +2257,14 @@ fn show_cat_privacy(
                     crate::config::PermissionDecision::Allow => "Allowed",
                     crate::config::PermissionDecision::Block => "Blocked",
                 };
-                settings_row(
-                    ui,
-                    p,
-                    &format!("{origin} — {key}"),
-                    Some(dec_str),
-                    |ui| {
-                        if action_button(ui, p, "Revoke", false).clicked() {
-                            actions.push(UiAction::RevokeSitePermission {
-                                origin: origin.clone(),
-                                key: key.clone(),
-                            });
-                        }
-                    },
-                );
+                settings_row(ui, p, &format!("{origin} — {key}"), Some(dec_str), |ui| {
+                    if action_button(ui, p, "Revoke", false).clicked() {
+                        actions.push(UiAction::RevokeSitePermission {
+                            origin: origin.clone(),
+                            key: key.clone(),
+                        });
+                    }
+                });
             }
         }
     });
@@ -2174,19 +2305,25 @@ fn show_cat_search(
         );
         if config.search_engine == SearchEngine::Custom {
             row_divider(ui, p);
-            settings_row(ui, p, "Custom search URL", Some("Use {q} as the query placeholder"), |ui| {
-                if action_button(ui, p, "Save", false).clicked() {
-                    actions.push(UiAction::SetCustomSearchUrl(
-                        page_state.custom_search_draft.trim().to_owned(),
-                    ));
-                }
-                ui.add_space(6.0);
-                ui.add(
-                    TextEdit::singleline(&mut page_state.custom_search_draft)
-                        .hint_text("https://example.com/?q={q}")
-                        .desired_width(200.0),
-                );
-            });
+            settings_row(
+                ui,
+                p,
+                "Custom search URL",
+                Some("Use {q} as the query placeholder"),
+                |ui| {
+                    if action_button(ui, p, "Save", false).clicked() {
+                        actions.push(UiAction::SetCustomSearchUrl(
+                            page_state.custom_search_draft.trim().to_owned(),
+                        ));
+                    }
+                    ui.add_space(6.0);
+                    ui.add(
+                        TextEdit::singleline(&mut page_state.custom_search_draft)
+                            .hint_text("https://example.com/?q={q}")
+                            .desired_width(200.0),
+                    );
+                },
+            );
         }
         row_divider(ui, p);
 
@@ -2249,23 +2386,22 @@ fn show_cat_extensions(
             let is_disabled = config.disabled_extensions.contains(ext_path);
             let is_pinned = config.pinned_extensions.contains(ext_path);
             let subtitle = if !info.description.is_empty() {
-                format!("v{} · MV{} · {}", info.version, info.manifest_version, info.description)
+                format!(
+                    "v{} · MV{} · {}",
+                    info.version, info.manifest_version, info.description
+                )
             } else {
-                format!("v{} · MV{} · {}", info.version, info.manifest_version, ext_path)
+                format!(
+                    "v{} · MV{} · {}",
+                    info.version, info.manifest_version, ext_path
+                )
             };
             settings_row(ui, p, &info.name, Some(&subtitle), |ui| {
                 if action_button(ui, p, "Remove", true).clicked() {
                     actions.push(UiAction::RemoveUnpackedExtension(ext_path.clone()));
                 }
                 ui.add_space(6.0);
-                if action_button(
-                    ui,
-                    p,
-                    if is_pinned { "Unpin" } else { "Pin" },
-                    false,
-                )
-                .clicked()
-                {
+                if action_button(ui, p, if is_pinned { "Unpin" } else { "Pin" }, false).clicked() {
                     actions.push(UiAction::TogglePinExtension(ext_path.clone()));
                 }
                 ui.add_space(6.0);
@@ -2276,7 +2412,14 @@ fn show_cat_extensions(
         }
     });
     ui.add_space(12.0);
-    if action_button(ui, p, "Open full extensions page (browser://extensions)", false).clicked() {
+    if action_button(
+        ui,
+        p,
+        "Open full extensions page (browser://extensions)",
+        false,
+    )
+    .clicked()
+    {
         actions.push(UiAction::OpenInternal {
             url: "browser://extensions",
             title: "Extensions",
@@ -2344,6 +2487,19 @@ fn show_cat_downloads(
         settings_row(
             ui,
             p,
+            "Parallel byte-range downloads",
+            Some("Split files >= 4 MB across 4-8 concurrent chunks (falls back automatically)"),
+            |ui| {
+                if pill_toggle(ui, p, "tog_parallel_dl", config.parallel_downloads).clicked() {
+                    actions.push(UiAction::ToggleParallelDownloads);
+                }
+            },
+        );
+        row_divider(ui, p);
+
+        settings_row(
+            ui,
+            p,
             "File naming",
             Some("Auto-renames duplicate files (e.g. file (1).zip) without prompting"),
             |_| {},
@@ -2382,12 +2538,7 @@ fn show_cat_languages(
     });
 }
 
-fn show_cat_performance(
-    ui: &mut Ui,
-    config: &UiConfig,
-    p: &Palette,
-    actions: &mut Vec<UiAction>,
-) {
+fn show_cat_performance(ui: &mut Ui, config: &UiConfig, p: &Palette, actions: &mut Vec<UiAction>) {
     // Memory card (Helium-style Memory Saver with 3 radio presets)
     ui.label(
         RichText::new("Memory")
@@ -2469,14 +2620,20 @@ fn show_cat_performance(
         }
 
         row_divider(ui, p);
-        settings_row(ui, p, "Active tab memory", Some("Inspect and discard live tabs"), |ui| {
-            if action_button(ui, p, "Open browser://discards", false).clicked() {
-                actions.push(UiAction::OpenInternal {
-                    url: "browser://discards",
-                    title: "Tab Discards",
-                });
-            }
-        });
+        settings_row(
+            ui,
+            p,
+            "Active tab memory",
+            Some("Inspect and discard live tabs"),
+            |ui| {
+                if action_button(ui, p, "Open browser://discards", false).clicked() {
+                    actions.push(UiAction::OpenInternal {
+                        url: "browser://discards",
+                        title: "Tab Discards",
+                    });
+                }
+            },
+        );
     });
 
     ui.add_space(18.0);
@@ -2515,22 +2672,27 @@ fn show_cat_performance(
         let cpu_sub = format!(
             "Manually set the CPU performance tier reported to websites\nCPU: {cpu_model} ({cores} cores)\nThe nominal performance tier is: {nominal_tier}"
         );
-        settings_row(ui, p, "Override CPU performance tier", Some(&cpu_sub), |ui| {
-            let mut cur = config.cpu_perf_tier_override;
-            ComboBox::from_id_salt(Id::unique("combo_cpu_tier"))
-                .selected_text(cur.label())
-                .width(160.0)
-                .show_ui(ui, |ui| {
-                    for &opt in crate::config::CpuPerfTierOverride::ALL {
-                        if ui.selectable_value(&mut cur, opt, opt.label()).clicked() {
-                            actions.push(UiAction::SetCpuPerfTierOverride(opt));
+        settings_row(
+            ui,
+            p,
+            "Override CPU performance tier",
+            Some(&cpu_sub),
+            |ui| {
+                let mut cur = config.cpu_perf_tier_override;
+                ComboBox::from_id_salt(Id::unique("combo_cpu_tier"))
+                    .selected_text(cur.label())
+                    .width(160.0)
+                    .show_ui(ui, |ui| {
+                        for &opt in crate::config::CpuPerfTierOverride::ALL {
+                            if ui.selectable_value(&mut cur, opt, opt.label()).clicked() {
+                                actions.push(UiAction::SetCpuPerfTierOverride(opt));
+                            }
                         }
-                    }
-                });
-        });
+                    });
+            },
+        );
     });
 }
-
 
 fn show_cat_system(
     ui: &mut Ui,
@@ -2628,9 +2790,9 @@ fn show_cat_system(
 }
 
 fn show_cat_updates(ui: &mut Ui, config: &UiConfig, p: &Palette, actions: &mut Vec<UiAction>) {
-    let updater = ui.ctx().data(|d| {
-        d.get_temp::<crate::updater::UpdaterHandle>(Id::unique("shizu_updater_handle"))
-    });
+    let updater = ui
+        .ctx()
+        .data(|d| d.get_temp::<crate::updater::UpdaterHandle>(Id::unique("shizu_updater_handle")));
     let app_status = updater.as_ref().map(|u| u.app_status()).unwrap_or_default();
     let cef_status = updater.as_ref().map(|u| u.cef_status()).unwrap_or_default();
     let any_checking = app_status == crate::updater::UpdateStatus::Checking
@@ -2732,23 +2894,12 @@ fn show_cat_updates(ui: &mut Ui, config: &UiConfig, p: &Palette, actions: &mut V
     }
 }
 
-fn show_cat_about(
-    ui: &mut Ui,
-    adblock: &AdblockEngine,
-    p: &Palette,
-    actions: &mut Vec<UiAction>,
-) {
-    let updater = ui.ctx().data(|d| {
-        d.get_temp::<crate::updater::UpdaterHandle>(Id::unique("shizu_updater_handle"))
-    });
-    let app_status = updater
-        .as_ref()
-        .map(|u| u.app_status())
-        .unwrap_or_default();
-    let cef_status = updater
-        .as_ref()
-        .map(|u| u.cef_status())
-        .unwrap_or_default();
+fn show_cat_about(ui: &mut Ui, adblock: &AdblockEngine, p: &Palette, actions: &mut Vec<UiAction>) {
+    let updater = ui
+        .ctx()
+        .data(|d| d.get_temp::<crate::updater::UpdaterHandle>(Id::unique("shizu_updater_handle")));
+    let app_status = updater.as_ref().map(|u| u.app_status()).unwrap_or_default();
+    let cef_status = updater.as_ref().map(|u| u.cef_status()).unwrap_or_default();
 
     // Shizu browser updates card
     settings_card(ui, p, |ui| {
@@ -2808,14 +2959,20 @@ fn show_cat_about(
         };
         settings_row(ui, p, "Ad & Tracker Blocking", Some(filter_status), |_| {});
         row_divider(ui, p);
-        settings_row(ui, p, "Graphics diagnostics", Some("View GPU & WebGPU flags"), |ui| {
-            if action_button(ui, p, "Open browser://gpu", false).clicked() {
-                actions.push(UiAction::OpenInternal {
-                    url: "browser://gpu",
-                    title: "GPU & System",
-                });
-            }
-        });
+        settings_row(
+            ui,
+            p,
+            "Graphics diagnostics",
+            Some("View GPU & WebGPU flags"),
+            |ui| {
+                if action_button(ui, p, "Open browser://gpu", false).clicked() {
+                    actions.push(UiAction::OpenInternal {
+                        url: "browser://gpu",
+                        title: "GPU & System",
+                    });
+                }
+            },
+        );
     });
 }
 
@@ -2837,9 +2994,11 @@ pub(crate) fn show_custom_gradient_maker(
                     .color(p.text_primary),
             );
             ui.label(
-                RichText::new("Drag dots to blend colors · wave sets intensity · dial rotates angle")
-                    .size(11.5)
-                    .color(p.text_secondary),
+                RichText::new(
+                    "Drag dots to blend colors · wave sets intensity · dial rotates angle",
+                )
+                .size(11.5)
+                .color(p.text_secondary),
             );
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -2872,7 +3031,11 @@ pub(crate) fn show_custom_gradient_maker(
             Color32::from_rgba_unmultiplied(18, 20, 26, 220),
             Stroke::new(
                 1.0,
-                if cg.enabled { p.border_contrast } else { p.border },
+                if cg.enabled {
+                    p.border_contrast
+                } else {
+                    p.border
+                },
             ),
             egui::StrokeKind::Inside,
         );
@@ -3138,10 +3301,26 @@ fn paint_rounded_gradient_swatch(
 
     let segs = 5usize;
     let corners = [
-        (pos2(rect.right() - r, rect.top() + r), -std::f32::consts::FRAC_PI_2, 0.0),
-        (pos2(rect.right() - r, rect.bottom() - r), 0.0, std::f32::consts::FRAC_PI_2),
-        (pos2(rect.left() + r, rect.bottom() - r), std::f32::consts::FRAC_PI_2, std::f32::consts::PI),
-        (pos2(rect.left() + r, rect.top() + r), std::f32::consts::PI, 3.0 * std::f32::consts::FRAC_PI_2),
+        (
+            pos2(rect.right() - r, rect.top() + r),
+            -std::f32::consts::FRAC_PI_2,
+            0.0,
+        ),
+        (
+            pos2(rect.right() - r, rect.bottom() - r),
+            0.0,
+            std::f32::consts::FRAC_PI_2,
+        ),
+        (
+            pos2(rect.left() + r, rect.bottom() - r),
+            std::f32::consts::FRAC_PI_2,
+            std::f32::consts::PI,
+        ),
+        (
+            pos2(rect.left() + r, rect.top() + r),
+            std::f32::consts::PI,
+            3.0 * std::f32::consts::FRAC_PI_2,
+        ),
     ];
 
     for (cc, a0, a1) in corners {

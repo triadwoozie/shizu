@@ -31,7 +31,11 @@ fn load_sticker_texture(ctx: &egui::Context, path: &str) -> Option<TextureHandle
     let img = image::load_from_memory(&bytes).ok()?.into_rgba8();
     let size = [img.width() as usize, img.height() as usize];
     let color_img = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
-    let tex = ctx.load_texture(format!("sticker_{path}"), color_img, egui::TextureOptions::LINEAR);
+    let tex = ctx.load_texture(
+        format!("sticker_{path}"),
+        color_img,
+        egui::TextureOptions::LINEAR,
+    );
     ctx.data_mut(|d| d.insert_temp(key, tex.clone()));
     Some(tex)
 }
@@ -40,11 +44,7 @@ fn load_sticker_texture(ctx: &egui::Context, path: &str) -> Option<TextureHandle
 /// `viewport_rect` so they sit above the window gradient and BEHIND every button, URL bar,
 /// tab, and webpage. Must be called right after painting the gradient backdrop and before
 /// `show_topbar` / `show_sidebar` / `show_viewport`.
-pub fn paint_stickers_backdrop(
-    ctx: &egui::Context,
-    config: &UiConfig,
-    viewport_rect: Rect,
-) {
+pub fn paint_stickers_backdrop(ctx: &egui::Context, config: &UiConfig, viewport_rect: Rect) {
     if config.stickers.is_empty() {
         return;
     }
@@ -58,17 +58,29 @@ pub fn paint_stickers_backdrop(
     // so stickers can mathematically never enter the webpage area.
     let chrome_clips = [
         // Top chrome strip
-        Rect::from_min_max(bounds.min, pos2(bounds.right(), viewport_rect.top().max(bounds.top()))),
+        Rect::from_min_max(
+            bounds.min,
+            pos2(bounds.right(), viewport_rect.top().max(bounds.top())),
+        ),
         // Bottom chrome strip
-        Rect::from_min_max(pos2(bounds.left(), viewport_rect.bottom().min(bounds.bottom())), bounds.max),
+        Rect::from_min_max(
+            pos2(bounds.left(), viewport_rect.bottom().min(bounds.bottom())),
+            bounds.max,
+        ),
         // Left chrome strip
         Rect::from_min_max(
             pos2(bounds.left(), viewport_rect.top().max(bounds.top())),
-            pos2(viewport_rect.left().max(bounds.left()), viewport_rect.bottom().min(bounds.bottom())),
+            pos2(
+                viewport_rect.left().max(bounds.left()),
+                viewport_rect.bottom().min(bounds.bottom()),
+            ),
         ),
         // Right chrome strip
         Rect::from_min_max(
-            pos2(viewport_rect.right().min(bounds.right()), viewport_rect.top().max(bounds.top())),
+            pos2(
+                viewport_rect.right().min(bounds.right()),
+                viewport_rect.top().max(bounds.top()),
+            ),
             pos2(bounds.right(), viewport_rect.bottom().min(bounds.bottom())),
         ),
     ];
@@ -142,23 +154,22 @@ pub fn show_stickers_edit_overlay(
 
                 // Register the bottom-right resize knob FIRST with a generous hit target so
                 // egui routes corner drags to resize instead of move.
-                let handle_rect = Rect::from_center_size(box_rect.right_bottom(), Vec2::splat(22.0));
+                let handle_rect =
+                    Rect::from_center_size(box_rect.right_bottom(), Vec2::splat(22.0));
                 let resize_resp = ui.interact(
                     handle_rect,
                     Id::unique(("sticker_resize", idx)),
                     Sense::click_and_drag(),
                 );
-                let move_resp = ui.interact(
-                    box_rect,
-                    Id::unique(("sticker_move", idx)),
-                    Sense::drag(),
-                );
+                let move_resp =
+                    ui.interact(box_rect, Id::unique(("sticker_move", idx)), Sense::drag());
 
-                let stroke_col = if move_resp.dragged() || resize_resp.dragged() || move_resp.hovered() {
-                    p.accent
-                } else {
-                    Color32::from_rgba_unmultiplied(255, 255, 255, 190)
-                };
+                let stroke_col =
+                    if move_resp.dragged() || resize_resp.dragged() || move_resp.hovered() {
+                        p.accent
+                    } else {
+                        Color32::from_rgba_unmultiplied(255, 255, 255, 190)
+                    };
                 ui.painter().rect_stroke(
                     box_rect,
                     CornerRadius::same(4),
@@ -209,7 +220,11 @@ pub fn show_stickers_edit_overlay(
                 }
                 if resize_resp.dragged() {
                     let d = resize_resp.drag_delta();
-                    let delta = if d.x.abs() >= d.y.abs() { d.x } else { d.y / aspect.max(0.1) };
+                    let delta = if d.x.abs() >= d.y.abs() {
+                        d.x
+                    } else {
+                        d.y / aspect.max(0.1)
+                    };
                     let new_w = (draw_w + delta).clamp(24.0, 4096.0);
                     let new_h = new_w * aspect;
                     // Anchor resize cleanly at top-left so the sticker grows/shrinks in place.

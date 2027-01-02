@@ -8,6 +8,7 @@ pub mod icons;
 pub mod internal_pages;
 pub mod invaders;
 pub mod mods_page;
+pub mod qr_popover;
 pub mod settings_page;
 pub mod sidebar;
 pub mod stickers;
@@ -129,6 +130,8 @@ pub struct SidebarAnimState {
     pub essential_edit: Option<EssentialEditState>,
     pub tab_groups: Vec<TabGroup>,
     pub next_group_id: u64,
+    pub group_context_menu: Option<(u64, Pos2)>,
+    pub group_rename_dialog: Option<(u64, String)>,
     pub extensions_popover_open: bool,
     pub extensions_popover_anchor: Option<egui::Rect>,
     pub extensions_menu_for: Option<String>,
@@ -146,6 +149,16 @@ pub struct SidebarAnimState {
     pub empty_bookmark_folders: Vec<String>,
     pub dragging_bookmark: Option<String>,
     pub dragging_bookmark_start: Option<Pos2>,
+    pub dragging_bookmark_folder: Option<String>,
+    pub dragging_text: Option<String>,
+    pub qr_popover_url: Option<String>,
+    pub split_secondary_tab: Option<TabId>,
+    pub split_ratio: f32,
+    pub split_preview_side: Option<crate::session::SplitDropSide>,
+    pub focused_split_pane: crate::session::SplitPane,
+    pub page_errors:
+        std::collections::HashMap<TabId, (crate::session::PageErrorKind, String, String)>,
+    pub translate: crate::translate::TranslateBubbleState,
     pub last_zoom_change: Option<Instant>,
 }
 
@@ -296,7 +309,7 @@ pub fn clamp_popup_pos(pos: egui::Pos2, popup_size: egui::Vec2, bounds: egui::Re
 }
 
 /// Actions emitted by the sidebar and viewport to mutate `BrowserState` / `UiConfig` / `AdblockEngine`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum UiAction {
     Back,
     Forward,
@@ -317,12 +330,18 @@ pub enum UiAction {
     ReopenClosedTab,
     ActivateTab(TabId),
     CloseTab(TabId),
-    ReorderTab { tab_id: TabId, target_index: usize },
+    ReorderTab {
+        tab_id: TabId,
+        target_index: usize,
+    },
     PinEssential(TabId),
     UnpinEssential(TabId),
     DuplicateTab(TabId),
     ToggleMuteTab(TabId),
-    OpenInternal { url: &'static str, title: &'static str },
+    OpenInternal {
+        url: &'static str,
+        title: &'static str,
+    },
     OpenFind,
     ZoomIn,
     ZoomOut,
@@ -386,7 +405,11 @@ pub enum UiAction {
     SetChromeOpacity(u8),
     SetUiFontFamily(crate::config::UiFontFamily),
     SetUiFontSize(u8),
+    SetUiScale(f32),
     SetUiDensity(crate::config::UiDensity),
+    ToggleParallelDownloads,
+    SetProxyMode(crate::config::ProxyMode),
+    SetProxyAddress(String),
     ResetAppearanceDefaults,
     SetGradientTheme(GradientTheme),
     ToggleAdaptiveGradient,
@@ -414,7 +437,11 @@ pub enum UiAction {
     ToggleHardwareAccel,
     ToggleExperimentalWebgpu,
     ResetAllSettings,
-    EditEssential { index: usize, title: String, url: String },
+    EditEssential {
+        index: usize,
+        title: String,
+        url: String,
+    },
     RemoveEssential(usize),
     ClearSiteCookiesAndReload(String),
     ClearBrowsingDataSelective {
@@ -429,13 +456,18 @@ pub enum UiAction {
     DiscardIdleNow,
     DiscardTab(TabId),
     ToggleTabProtect(TabId),
-    AddBookmark { title: String, url: String },
+    AddBookmark {
+        title: String,
+        url: String,
+    },
     AddBookmarkToFolder {
         title: String,
         url: String,
         folder: Option<String>,
     },
-    CreateBookmarkFolder { path: String },
+    CreateBookmarkFolder {
+        path: String,
+    },
     RenameBookmarkFolder {
         old_path: String,
         new_name: String,
@@ -519,6 +551,20 @@ pub enum UiAction {
     ReloadCrashedTab(TabId),
     PrintPage,
     SaveAsPdf,
+    CreateQrCode(String),
+    TranslateSelection(String),
+    TranslatePage(String),
+    LaunchInvadersEasterEgg,
+    ActivateSplitView {
+        secondary_tab: TabId,
+        side: crate::session::SplitDropSide,
+    },
+    #[allow(dead_code)]
+    CloseSplitView,
+    ReorderBookmarkFolder {
+        from: String,
+        to: String,
+    },
     OpenCurrentInMpv,
     ImportBookmarksHtml,
     ExportBookmarksHtml,

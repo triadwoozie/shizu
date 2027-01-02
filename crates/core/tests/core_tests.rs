@@ -5,10 +5,18 @@ fn lru_ordering_evicts_oldest_accessed_tabs_first() {
     let mut state = BrowserState::new("Personal");
     let ws = state.active_workspace_id();
 
-    let t1 = state.open_tab(ws, "Tab 1", "https://one.example", true).unwrap();
-    let t2 = state.open_tab(ws, "Tab 2", "https://two.example", true).unwrap();
-    let t3 = state.open_tab(ws, "Tab 3", "https://three.example", true).unwrap();
-    let t4 = state.open_tab(ws, "Tab 4", "https://four.example", true).unwrap();
+    let t1 = state
+        .open_tab(ws, "Tab 1", "https://one.example", true)
+        .unwrap();
+    let t2 = state
+        .open_tab(ws, "Tab 2", "https://two.example", true)
+        .unwrap();
+    let t3 = state
+        .open_tab(ws, "Tab 3", "https://three.example", true)
+        .unwrap();
+    let t4 = state
+        .open_tab(ws, "Tab 4", "https://four.example", true)
+        .unwrap();
 
     // Touch t1 so access order (oldest -> newest) becomes: t2, t3, t4, t1.
     assert!(state.activate_tab(t1));
@@ -36,14 +44,30 @@ fn protection_flags_skip_protected_tabs_and_allow_muted_audio() {
     let mut state = BrowserState::new("Work");
     let ws = state.active_workspace_id();
 
-    let t_audio = state.open_tab(ws, "Music", "https://music.example", false).unwrap();
-    let t_muted = state.open_tab(ws, "Muted Video", "https://vid.example", false).unwrap();
-    let t_loading = state.open_tab(ws, "Loading", "https://load.example", false).unwrap();
-    let t_webrtc = state.open_tab(ws, "Call", "https://meet.example", false).unwrap();
-    let t_download = state.open_tab(ws, "ISO", "https://dl.example", false).unwrap();
-    let t_dirty = state.open_tab(ws, "Form", "https://form.example", false).unwrap();
-    let t_plain = state.open_tab(ws, "Docs", "https://docs.example", false).unwrap();
-    let t_active = state.open_tab(ws, "Active", "https://active.example", true).unwrap();
+    let t_audio = state
+        .open_tab(ws, "Music", "https://music.example", false)
+        .unwrap();
+    let t_muted = state
+        .open_tab(ws, "Muted Video", "https://vid.example", false)
+        .unwrap();
+    let t_loading = state
+        .open_tab(ws, "Loading", "https://load.example", false)
+        .unwrap();
+    let t_webrtc = state
+        .open_tab(ws, "Call", "https://meet.example", false)
+        .unwrap();
+    let t_download = state
+        .open_tab(ws, "ISO", "https://dl.example", false)
+        .unwrap();
+    let t_dirty = state
+        .open_tab(ws, "Form", "https://form.example", false)
+        .unwrap();
+    let t_plain = state
+        .open_tab(ws, "Docs", "https://docs.example", false)
+        .unwrap();
+    let t_active = state
+        .open_tab(ws, "Active", "https://active.example", true)
+        .unwrap();
 
     state.tab_mut(t_audio).unwrap().protection.playing_audio = true;
 
@@ -54,7 +78,11 @@ fn protection_flags_skip_protected_tabs_and_allow_muted_audio() {
     }
     state.tab_mut(t_loading).unwrap().protection.is_loading = true;
     state.tab_mut(t_webrtc).unwrap().protection.has_webrtc = true;
-    state.tab_mut(t_download).unwrap().protection.has_active_downloads = true;
+    state
+        .tab_mut(t_download)
+        .unwrap()
+        .protection
+        .has_active_downloads = true;
     state.tab_mut(t_dirty).unwrap().protection.has_dirty_forms = true;
 
     let policy = DiscardPolicy {
@@ -120,7 +148,12 @@ fn essentials_slots_bind_activate_and_unbind_on_close() {
 
     assert!(state.set_essential(0, "Calendar", "https://cal.example", None));
     assert!(state.set_essential(2, "Notes", "https://notes.example", None));
-    assert!(!state.set_essential(DEFAULT_MAX_ESSENTIALS, "OutOfBounds", "https://x.example", None));
+    assert!(!state.set_essential(
+        DEFAULT_MAX_ESSENTIALS,
+        "OutOfBounds",
+        "https://x.example",
+        None
+    ));
 
     // Activating an unbound Essential opens and binds a new tab.
     let cal_tab = state.activate_essential(0).unwrap();
@@ -142,9 +175,15 @@ fn essentials_slots_bind_activate_and_unbind_on_close() {
 fn reorder_duplicate_pin_and_user_protection() {
     let mut state = BrowserState::new("Personal");
     let ws = state.active_workspace_id();
-    let t1 = state.open_tab(ws, "One", "https://one.example", false).unwrap();
-    let t2 = state.open_tab(ws, "Two", "https://two.example", false).unwrap();
-    let t3 = state.open_tab(ws, "Three", "https://three.example", true).unwrap();
+    let t1 = state
+        .open_tab(ws, "One", "https://one.example", false)
+        .unwrap();
+    let t2 = state
+        .open_tab(ws, "Two", "https://two.example", false)
+        .unwrap();
+    let t3 = state
+        .open_tab(ws, "Three", "https://three.example", true)
+        .unwrap();
 
     assert!(state.reorder_tab(t3, 0));
     assert_eq!(state.active_workspace().tab_ids, vec![t3, t1, t2]);
@@ -175,11 +214,19 @@ fn workspace_discard_exemption_and_tab_counts() {
     let ws1 = state.active_workspace_id();
     let ws2 = state.create_workspace("Work");
 
-    let t1 = state.open_tab(ws1, "P1", "https://p1.example", false).unwrap();
-    let t2 = state.open_tab(ws1, "P2", "https://p2.example", false).unwrap();
+    let t1 = state
+        .open_tab(ws1, "P1", "https://p1.example", false)
+        .unwrap();
+    let t2 = state
+        .open_tab(ws1, "P2", "https://p2.example", false)
+        .unwrap();
     state.switch_workspace(ws2);
-    let w1 = state.open_tab(ws2, "W1", "https://w1.example", false).unwrap();
-    let w2 = state.open_tab(ws2, "W2", "https://w2.example", true).unwrap();
+    let w1 = state
+        .open_tab(ws2, "W1", "https://w1.example", false)
+        .unwrap();
+    let w2 = state
+        .open_tab(ws2, "W2", "https://w2.example", true)
+        .unwrap();
 
     assert!(state.set_workspace_discard_exempt(ws1, true));
     assert_eq!(state.workspace_tab_counts(ws1), (2, 2));

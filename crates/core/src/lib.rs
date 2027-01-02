@@ -10,7 +10,5 @@ pub mod workspace;
 
 pub use scheduler::{DiscardPolicy, LruDiscardScheduler};
 pub use state::{BrowserState, DEFAULT_MAX_ESSENTIALS};
-pub use types::{
-    EssentialSlot, TabId, TabLifecycle, TabProtectionFlags, TabState, WorkspaceId,
-};
+pub use types::{EssentialSlot, TabId, TabLifecycle, TabProtectionFlags, TabState, WorkspaceId};
 pub use workspace::Workspace;

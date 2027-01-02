@@ -9,7 +9,12 @@ fn repo_root() -> PathBuf {
         .to_path_buf()
 }
 
-fn run_cmd(root: &Path, program: &str, args: &[&str], extra_env: &[(&str, &str)]) -> Result<(), String> {
+fn run_cmd(
+    root: &Path,
+    program: &str,
+    args: &[&str],
+    extra_env: &[(&str, &str)],
+) -> Result<(), String> {
     let mut cmd = Command::new(program);
     cmd.current_dir(root).args(args);
     for &(k, v) in extra_env {
@@ -68,8 +73,8 @@ fn task_build(root: &Path) -> Result<(), String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let meta = std::fs::metadata(&runner)
-            .map_err(|e| format!("missing {}: {e}", runner.display()))?;
+        let meta =
+            std::fs::metadata(&runner).map_err(|e| format!("missing {}: {e}", runner.display()))?;
         if meta.permissions().mode() & 0o111 == 0 {
             return Err(format!("{} is not executable", runner.display()));
         }
@@ -253,7 +258,12 @@ fn task_visual(root: &Path, extra_args: &[String]) -> Result<(), String> {
     for s in &specs {
         cmd_args.push(s.as_str());
     }
-    run_cmd(root, script.to_str().unwrap_or("scripts/capture-visual.sh"), &cmd_args, &[])?;
+    run_cmd(
+        root,
+        script.to_str().unwrap_or("scripts/capture-visual.sh"),
+        &cmd_args,
+        &[],
+    )?;
     Ok(())
 }
 

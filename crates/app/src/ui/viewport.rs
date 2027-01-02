@@ -28,6 +28,7 @@ pub fn show_viewport(
     config: &UiConfig,
     adblock: &AdblockEngine,
     cef_texture: Option<(TextureId, u32, u32)>,
+    secondary_cef_texture: Option<(TextureId, u32, u32)>,
     webview_cursor: CursorIcon,
     is_fullscreen: bool,
     bookmarks: &[Bookmark],
@@ -46,7 +47,9 @@ pub fn show_viewport(
 
     let active_tab = state.active_tab_id().and_then(|id| state.tab(id));
     let internal_page = active_tab.and_then(|t| parse_internal_url(&t.url));
+    let active_has_error = active_tab.is_some_and(|t| anim.page_errors.contains_key(&t.id));
     let has_opaque_page = internal_page.is_none()
+        && !active_has_error
         && cef_texture.is_some()
         && active_tab.is_some_and(|t| !t.url.is_empty() && !t.is_discarded());
 
@@ -96,15 +99,24 @@ pub fn show_viewport(
             if is_horiz {
                 let p_in = 0.5;
                 ui.painter().line_segment(
-                    [pos2(card_rect.left() + p_in, card_rect.top()), pos2(card_rect.left() + p_in, card_rect.bottom())],
+                    [
+                        pos2(card_rect.left() + p_in, card_rect.top()),
+                        pos2(card_rect.left() + p_in, card_rect.bottom()),
+                    ],
                     border_stroke,
                 );
                 ui.painter().line_segment(
-                    [pos2(card_rect.right() - p_in, card_rect.top()), pos2(card_rect.right() - p_in, card_rect.bottom())],
+                    [
+                        pos2(card_rect.right() - p_in, card_rect.top()),
+                        pos2(card_rect.right() - p_in, card_rect.bottom()),
+                    ],
                     border_stroke,
                 );
                 ui.painter().line_segment(
-                    [pos2(card_rect.left(), card_rect.bottom() - p_in), pos2(card_rect.right(), card_rect.bottom() - p_in)],
+                    [
+                        pos2(card_rect.left(), card_rect.bottom() - p_in),
+                        pos2(card_rect.right(), card_rect.bottom() - p_in),
+                    ],
                     border_stroke,
                 );
             } else {
@@ -140,7 +152,7 @@ pub fn show_viewport(
         let avail_rect = ui.available_rect_before_wrap();
 
         if let (Some((tex_id, tex_w, tex_h)), Some(tab)) = (cef_texture, active_tab) {
-            if !tab.url.is_empty() && !tab.is_discarded() {
+            if !active_has_error && !tab.url.is_empty() && !tab.is_discarded() {
                 let (raw_rect, resp) =
                     ui.allocate_exact_size(avail_rect.size(), Sense::click_and_drag());
                 let ppp = ui.ctx().pixels_per_point().max(0.5);
@@ -153,10 +165,59 @@ pub fn show_viewport(
                         (raw_rect.bottom() * ppp).round() / ppp,
                     ),
                 );
+                let active_split = anim
+                    .split_secondary_tab
+                    .filter(|&sid| sid != tab.id && state.tab(sid).is_some());
+                if let Some(_sec_id) = active_split {
+                    let (la, _da, ra) = crate::session::compute_split_pane_rects(
+                        frame_rect.left(),
+                        frame_rect.top(),
+                        frame_rect.right(),
+                        frame_rect.bottom(),
+                        anim.split_ratio,
+                        4.0,
+                    );
+                    let left_rect = Rect::from_min_max(pos2(la[0], la[1]), pos2(la[2], la[3]));
+                    let right_rect = Rect::from_min_max(pos2(ra[0], ra[1]), pos2(ra[2], ra[3]));
+                    let lp = ui.painter().with_clip_rect(left_rect);
+                    let opaque_bg =
+                        Color32::from_rgb(p.viewport_bg.r(), p.viewport_bg.g(), p.viewport_bg.b());
+                    lp.rect_filled(left_rect, CornerRadius::ZERO, opaque_bg);
+                    lp.image(
+                        tex_id,
+                        left_rect,
+                        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                        Color32::WHITE,
+                    );
+                    let rp = ui.painter().with_clip_rect(right_rect);
+                    rp.rect_filled(right_rect, CornerRadius::ZERO, opaque_bg);
+                    if let Some((sec_tex, _, _)) = secondary_cef_texture {
+                        rp.image(
+                            sec_tex,
+                            right_rect,
+                            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                            Color32::WHITE,
+                        );
+                    } else {
+                        rp.text(
+                            right_rect.center(),
+                            egui::Align2::CENTER_CENTER,
+                            "Loading split tab...",
+                            egui::FontId::proportional(13.0),
+                            p.text_secondary,
+                        );
+                    }
+                    if resp.hovered() {
+                        ui.ctx().set_cursor_icon(webview_cursor);
+                    }
+                    return;
+                }
                 let pin_id = Id::unique("viewport_resize_pin");
                 let origin_id = Id::unique("viewport_pinned_origin");
                 let fade_id = Id::unique("viewport_resize_fade");
-                let pin_active = ui.ctx().data(|d| d.get_temp::<bool>(pin_id).unwrap_or(false));
+                let pin_active = ui
+                    .ctx()
+                    .data(|d| d.get_temp::<bool>(pin_id).unwrap_or(false));
                 let fade_alpha = ui.ctx().data(|d| d.get_temp::<f32>(fade_id).unwrap_or(0.0));
 
                 // Keep cached texture pinned at its pre-resize origin/size during sidebar
@@ -166,7 +227,8 @@ pub fn show_viewport(
                     let saved = ui.ctx().data(|d| d.get_temp::<(f32, f32)>(origin_id));
                     saved.unwrap_or((left_px, top_px))
                 } else {
-                    ui.ctx().data_mut(|d| d.insert_temp(origin_id, (left_px, top_px)));
+                    ui.ctx()
+                        .data_mut(|d| d.insert_temp(origin_id, (left_px, top_px)));
                     (left_px, top_px)
                 };
                 let natural_w = tex_w as f32 / ppp;
@@ -177,10 +239,15 @@ pub fn show_viewport(
                 );
                 let clipped_rect = draw_rect.intersect(frame_rect);
                 if clipped_rect.width() > 0.0 && clipped_rect.height() > 0.0 {
-                    let uv_left = ((clipped_rect.left() - draw_rect.left()) / natural_w.max(1.0)).clamp(0.0, 1.0);
-                    let uv_top = ((clipped_rect.top() - draw_rect.top()) / natural_h.max(1.0)).clamp(0.0, 1.0);
-                    let uv_right = ((clipped_rect.right() - draw_rect.left()) / natural_w.max(1.0)).clamp(0.0, 1.0);
-                    let uv_bottom = ((clipped_rect.bottom() - draw_rect.top()) / natural_h.max(1.0)).clamp(0.0, 1.0);
+                    let uv_left = ((clipped_rect.left() - draw_rect.left()) / natural_w.max(1.0))
+                        .clamp(0.0, 1.0);
+                    let uv_top = ((clipped_rect.top() - draw_rect.top()) / natural_h.max(1.0))
+                        .clamp(0.0, 1.0);
+                    let uv_right = ((clipped_rect.right() - draw_rect.left()) / natural_w.max(1.0))
+                        .clamp(0.0, 1.0);
+                    let uv_bottom = ((clipped_rect.bottom() - draw_rect.top())
+                        / natural_h.max(1.0))
+                    .clamp(0.0, 1.0);
                     let painter = ui.painter().with_clip_rect(frame_rect);
                     painter.rect_filled(frame_rect, card_radius, p.viewport_bg);
                     let uv_rect =
@@ -211,7 +278,8 @@ pub fn show_viewport(
                         );
                     }
                 }
-                if !is_fullscreen && config.tab_layout != crate::config::TabLayout::HorizontalTopBar {
+                if !is_fullscreen && config.tab_layout != crate::config::TabLayout::HorizontalTopBar
+                {
                     let border_stroke = Stroke::new(1.0, p.border);
                     ui.painter().rect_stroke(
                         frame_rect,
@@ -243,17 +311,12 @@ pub fn show_viewport(
                 if tab.url.is_empty() {
                     // Optional custom New Tab background image (center-cropped cover + dimming scrim)
                     if !config.new_tab_bg_path.is_empty() {
-                        if let Some(bg_tex) =
-                            new_tab_bg_texture(ui.ctx(), &config.new_tab_bg_path)
+                        if let Some(bg_tex) = new_tab_bg_texture(ui.ctx(), &config.new_tab_bg_path)
                         {
                             let card_rect = ui.max_rect();
                             let uv = cover_uv(card_rect.size(), bg_tex.resolution_vec2());
-                            ui.painter().image(
-                                bg_tex.id(),
-                                card_rect,
-                                uv,
-                                Color32::WHITE,
-                            );
+                            ui.painter()
+                                .image(bg_tex.id(), card_rect, uv, Color32::WHITE);
                             let dim_a = ((config.new_tab_bg_dim as f32 / 100.0) * 255.0)
                                 .clamp(0.0, 220.0)
                                 .round() as u8;
@@ -266,9 +329,10 @@ pub fn show_viewport(
                             }
                         }
                     }
-                    let is_incognito = ui
-                        .ctx()
-                        .data(|d| d.get_temp::<bool>(Id::unique("window_is_incognito")).unwrap_or(false));
+                    let is_incognito = ui.ctx().data(|d| {
+                        d.get_temp::<bool>(Id::unique("window_is_incognito"))
+                            .unwrap_or(false)
+                    });
                     let logo_tex = if is_incognito {
                         shizu_logo_mono_texture(ui.ctx())
                     } else {
@@ -314,18 +378,31 @@ pub fn show_viewport(
                         pill_rect,
                         CornerRadius::same(22),
                         pill_bg,
-                        Stroke::new(1.0, if pill_resp.hovered() { p.border_contrast } else { p.border }),
+                        Stroke::new(
+                            1.0,
+                            if pill_resp.hovered() {
+                                p.border_contrast
+                            } else {
+                                p.border
+                            },
+                        ),
                         egui::StrokeKind::Inside,
                     );
                     crate::ui::icons::paint_sized(
                         ui.painter(),
-                        pos2((pill_rect.left() + 20.0).round(), pill_rect.center().y.round()),
+                        pos2(
+                            (pill_rect.left() + 20.0).round(),
+                            pill_rect.center().y.round(),
+                        ),
                         crate::ui::icons::IconKind::Search,
                         16.0,
                         p.text_secondary,
                     );
                     ui.painter().text(
-                        pos2((pill_rect.left() + 42.0).round(), pill_rect.center().y.round()),
+                        pos2(
+                            (pill_rect.left() + 42.0).round(),
+                            pill_rect.center().y.round(),
+                        ),
                         Align2::LEFT_CENTER,
                         "Search or enter address",
                         egui::FontId::proportional(13.5),
@@ -335,29 +412,41 @@ pub fn show_viewport(
                         ui.ctx().set_cursor_icon(CursorIcon::Text);
                     }
                     if pill_resp.clicked() {
-                        ui.ctx().memory_mut(|m| m.request_focus(Id::unique("compact_url_pill")));
+                        ui.ctx()
+                            .memory_mut(|m| m.request_focus(Id::unique("compact_url_pill")));
                     }
 
                     // Subtle bottom-right Customize button (opens gradient/layout popover)
                     let cust_id = Id::unique("newtab_customize_open");
-                    let mut cust_open = ui.ctx().data(|d| d.get_temp::<bool>(cust_id).unwrap_or(false));
+                    let mut cust_open = ui
+                        .ctx()
+                        .data(|d| d.get_temp::<bool>(cust_id).unwrap_or(false));
                     let card_rect = ui.ctx().content_rect();
                     let btn_rect = Rect::from_center_size(
                         pos2(card_rect.right() - 40.0, card_rect.bottom() - 40.0),
                         Vec2::splat(34.0),
                     );
-                    let btn_resp = ui.interact(btn_rect, Id::unique("newtab_cust_btn"), Sense::click());
+                    let btn_resp =
+                        ui.interact(btn_rect, Id::unique("newtab_cust_btn"), Sense::click());
                     ui.painter().circle_filled(
                         btn_rect.center(),
                         16.0,
-                        if btn_resp.hovered() || cust_open { p.surface_active } else { p.surface_elevated },
+                        if btn_resp.hovered() || cust_open {
+                            p.surface_active
+                        } else {
+                            p.surface_elevated
+                        },
                     );
                     crate::ui::icons::paint_sized(
                         ui.painter(),
                         btn_rect.center(),
                         crate::ui::icons::IconKind::Sliders,
                         15.0,
-                        if btn_resp.hovered() || cust_open { p.text_primary } else { p.text_secondary },
+                        if btn_resp.hovered() || cust_open {
+                            p.text_primary
+                        } else {
+                            p.text_secondary
+                        },
                     );
                     if btn_resp.on_hover_text("Customize New Tab").clicked() {
                         cust_open = !cust_open;
@@ -390,33 +479,41 @@ pub fn show_viewport(
                                                     .strong()
                                                     .color(p.text_primary),
                                             );
-                                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                                if ui
-                                                    .add(
-                                                        Button::new(
-                                                            RichText::new("More settings")
-                                                                .size(11.5)
-                                                                .color(p.accent),
+                                            ui.with_layout(
+                                                egui::Layout::right_to_left(egui::Align::Center),
+                                                |ui| {
+                                                    if ui
+                                                        .add(
+                                                            Button::new(
+                                                                RichText::new("More settings")
+                                                                    .size(11.5)
+                                                                    .color(p.accent),
+                                                            )
+                                                            .fill(Color32::TRANSPARENT)
+                                                            .stroke(Stroke::NONE),
                                                         )
-                                                        .fill(Color32::TRANSPARENT)
-                                                        .stroke(Stroke::NONE),
-                                                    )
-                                                    .clicked()
-                                                {
-                                                    ui.ctx().data_mut(|d| d.insert_temp(cust_id, false));
-                                                    actions.push(UiAction::OpenInternal {
-                                                        url: "browser://settings",
-                                                        title: "Settings",
-                                                    });
-                                                }
-                                            });
+                                                        .clicked()
+                                                    {
+                                                        ui.ctx().data_mut(|d| {
+                                                            d.insert_temp(cust_id, false)
+                                                        });
+                                                        actions.push(UiAction::OpenInternal {
+                                                            url: "browser://settings",
+                                                            title: "Settings",
+                                                        });
+                                                    }
+                                                },
+                                            );
                                         });
                                         ui.add_space(10.0);
                                         ui.horizontal_wrapped(|ui| {
                                             ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
                                             for &g in crate::config::GradientTheme::ALL {
                                                 let [c0, _, c2] = g.swatch();
-                                                let (sr, sresp) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
+                                                let (sr, sresp) = ui.allocate_exact_size(
+                                                    Vec2::splat(26.0),
+                                                    Sense::click(),
+                                                );
                                                 ui.painter().circle_filled(
                                                     sr.center(),
                                                     11.0,
@@ -426,11 +523,20 @@ pub fn show_viewport(
                                                         ((c0[2] as u16 + c2[2] as u16) / 2) as u8,
                                                     ),
                                                 );
-                                                let selected = config.gradient_theme == g && !config.custom_gradient.enabled;
+                                                let selected = config.gradient_theme == g
+                                                    && !config.custom_gradient.enabled;
                                                 if selected {
-                                                    ui.painter().circle_stroke(sr.center(), 12.0, Stroke::new(2.0, p.accent));
+                                                    ui.painter().circle_stroke(
+                                                        sr.center(),
+                                                        12.0,
+                                                        Stroke::new(2.0, p.accent),
+                                                    );
                                                 } else if sresp.hovered() {
-                                                    ui.painter().circle_stroke(sr.center(), 12.0, Stroke::new(1.0, p.border_contrast));
+                                                    ui.painter().circle_stroke(
+                                                        sr.center(),
+                                                        12.0,
+                                                        Stroke::new(1.0, p.border_contrast),
+                                                    );
                                                 }
                                                 if sresp.on_hover_text(g.label()).clicked() {
                                                     actions.push(UiAction::SetGradientTheme(g));
@@ -439,14 +545,28 @@ pub fn show_viewport(
                                         });
                                         ui.add_space(12.0);
                                         ui.painter().line_segment(
-                                            [pos2(ui.cursor().left(), ui.cursor().top()), pos2(ui.cursor().left() + ui.available_width(), ui.cursor().top())],
+                                            [
+                                                pos2(ui.cursor().left(), ui.cursor().top()),
+                                                pos2(
+                                                    ui.cursor().left() + ui.available_width(),
+                                                    ui.cursor().top(),
+                                                ),
+                                            ],
                                             Stroke::new(1.0, p.border),
                                         );
                                         ui.add_space(10.0);
-                                        crate::ui::settings_page::show_custom_gradient_maker(ui, config, &p, actions);
+                                        crate::ui::settings_page::show_custom_gradient_maker(
+                                            ui, config, &p, actions,
+                                        );
                                         ui.add_space(12.0);
                                         ui.painter().line_segment(
-                                            [pos2(ui.cursor().left(), ui.cursor().top()), pos2(ui.cursor().left() + ui.available_width(), ui.cursor().top())],
+                                            [
+                                                pos2(ui.cursor().left(), ui.cursor().top()),
+                                                pos2(
+                                                    ui.cursor().left() + ui.available_width(),
+                                                    ui.cursor().top(),
+                                                ),
+                                            ],
                                             Stroke::new(1.0, p.border),
                                         );
                                         ui.add_space(10.0);
@@ -457,42 +577,47 @@ pub fn show_viewport(
                                                     .strong()
                                                     .color(p.text_primary),
                                             );
-                                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                                ui.spacing_mut().item_spacing.x = 6.0;
-                                                if !config.new_tab_bg_path.is_empty()
-                                                    && ui
+                                            ui.with_layout(
+                                                egui::Layout::right_to_left(egui::Align::Center),
+                                                |ui| {
+                                                    ui.spacing_mut().item_spacing.x = 6.0;
+                                                    if !config.new_tab_bg_path.is_empty()
+                                                        && ui
+                                                            .add(
+                                                                Button::new(
+                                                                    RichText::new("Clear")
+                                                                        .size(11.5)
+                                                                        .color(p.danger),
+                                                                )
+                                                                .fill(p.surface_elevated)
+                                                                .stroke(Stroke::new(1.0, p.border))
+                                                                .corner_radius(CornerRadius::same(
+                                                                    6,
+                                                                )),
+                                                            )
+                                                            .clicked()
+                                                    {
+                                                        actions.push(UiAction::SetNewTabBgPath(
+                                                            String::new(),
+                                                        ));
+                                                    }
+                                                    if ui
                                                         .add(
                                                             Button::new(
-                                                                RichText::new("Clear")
+                                                                RichText::new("Choose image...")
                                                                     .size(11.5)
-                                                                    .color(p.danger),
+                                                                    .color(p.text_primary),
                                                             )
                                                             .fill(p.surface_elevated)
                                                             .stroke(Stroke::new(1.0, p.border))
                                                             .corner_radius(CornerRadius::same(6)),
                                                         )
                                                         .clicked()
-                                                {
-                                                    actions.push(UiAction::SetNewTabBgPath(
-                                                        String::new(),
-                                                    ));
-                                                }
-                                                if ui
-                                                    .add(
-                                                        Button::new(
-                                                            RichText::new("Choose image...")
-                                                                .size(11.5)
-                                                                .color(p.text_primary),
-                                                        )
-                                                        .fill(p.surface_elevated)
-                                                        .stroke(Stroke::new(1.0, p.border))
-                                                        .corner_radius(CornerRadius::same(6)),
-                                                    )
-                                                    .clicked()
-                                                {
-                                                    actions.push(UiAction::PickNewTabBgImage);
-                                                }
-                                            });
+                                                    {
+                                                        actions.push(UiAction::PickNewTabBgImage);
+                                                    }
+                                                },
+                                            );
                                         });
                                         if !config.new_tab_bg_path.is_empty() {
                                             ui.add_space(6.0);
@@ -554,7 +679,11 @@ pub fn show_viewport(
                     RichText::new(format!(
                         "Workspace: {}  |  Adblock: {}",
                         state.active_workspace().name,
-                        if config.adblock_enabled { "Active" } else { "Paused" }
+                        if config.adblock_enabled {
+                            "Active"
+                        } else {
+                            "Paused"
+                        }
                     ))
                     .size(12.0)
                     .color(p.text_secondary),
@@ -590,6 +719,283 @@ pub fn show_viewport(
         show_context_menu(ui.ctx(), &p, &menu, context_menu, actions);
     } else {
         crate::ui::clear_popover_guard(ui.ctx(), Id::unique("guard_webview_ctx_menu"));
+    }
+
+    if let Some(qr_url) = anim.qr_popover_url.clone() {
+        crate::ui::qr_popover::show_qr_popover(
+            ui.ctx(),
+            &p,
+            &qr_url,
+            &mut anim.qr_popover_url,
+            actions,
+        );
+    }
+
+    // Native minimal error page ("No internet" / "This site can't be reached").
+    if let Some(tab_id) = state.active_tab_id() {
+        if let Some((kind, err_code, failed_url)) = anim.page_errors.get(&tab_id).cloned() {
+            // 100% opaque theme background so Chromium's built-in error page never bleeds through.
+            let opaque_bg =
+                Color32::from_rgb(p.viewport_bg.r(), p.viewport_bg.g(), p.viewport_bg.b());
+            ui.painter().rect_filled(
+                viewport_rect,
+                CornerRadius::same(VIEWPORT_CARD_RADIUS),
+                opaque_bg,
+            );
+            let card_rect = Rect::from_center_size(
+                viewport_rect.center(),
+                Vec2::new(viewport_rect.width().min(440.0), 220.0),
+            );
+            let mut card_ui = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(card_rect)
+                    .layout(egui::Layout::top_down(egui::Align::Center)),
+            );
+            card_ui.add_space(16.0);
+            let (heading, hint) = match kind {
+                crate::session::PageErrorKind::NoInternet => (
+                    "No internet".to_owned(),
+                    "Check your connection or proxy settings and try again.".to_owned(),
+                ),
+                crate::session::PageErrorKind::NotFound => {
+                    let host = failed_url
+                        .strip_prefix("https://")
+                        .or_else(|| failed_url.strip_prefix("http://"))
+                        .unwrap_or(&failed_url)
+                        .split('/')
+                        .next()
+                        .unwrap_or(&failed_url);
+                    (
+                        format!("This site can't be reached"),
+                        format!("Check if there is a typo in {host}, or search for it instead."),
+                    )
+                }
+            };
+            card_ui.vertical_centered(|ui| {
+                let icon_btn = ui.add(
+                    Button::new(RichText::new("!").size(20.0).color(p.text_secondary))
+                        .fill(p.surface_elevated)
+                        .stroke(Stroke::new(1.0, p.border))
+                        .corner_radius(CornerRadius::same(18))
+                        .min_size(Vec2::splat(36.0)),
+                );
+                if icon_btn
+                    .on_hover_text("Press Space to play Invaders")
+                    .clicked()
+                {
+                    actions.push(UiAction::LaunchInvadersEasterEgg);
+                }
+                ui.add_space(12.0);
+                ui.label(
+                    RichText::new(heading)
+                        .size(20.0)
+                        .strong()
+                        .color(p.text_primary),
+                );
+                ui.add_space(6.0);
+                ui.label(RichText::new(hint).size(12.5).color(p.text_secondary));
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(err_code)
+                        .size(11.0)
+                        .monospace()
+                        .color(p.text_discarded),
+                );
+                ui.add_space(16.0);
+                ui.allocate_ui_with_layout(
+                    Vec2::new(320.0, 32.0),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        let total_w = 240.0;
+                        ui.add_space(((ui.available_width() - total_w) * 0.5).max(0.0));
+                        if ui
+                            .add(
+                                Button::new(
+                                    RichText::new("Reload").size(12.5).color(p.text_primary),
+                                )
+                                .fill(p.surface_active)
+                                .stroke(Stroke::new(1.0, p.border_contrast))
+                                .corner_radius(CornerRadius::same(CHROME_RADIUS))
+                                .min_size(Vec2::new(88.0, 30.0)),
+                            )
+                            .clicked()
+                        {
+                            actions.push(UiAction::Reload);
+                        }
+                        ui.add_space(8.0);
+                        if kind == crate::session::PageErrorKind::NoInternet {
+                            if ui
+                                .add(
+                                    Button::new(
+                                        RichText::new("Play game instead")
+                                            .size(12.5)
+                                            .color(p.text_primary),
+                                    )
+                                    .fill(p.surface_elevated)
+                                    .stroke(Stroke::new(1.0, p.border))
+                                    .corner_radius(CornerRadius::same(CHROME_RADIUS))
+                                    .min_size(Vec2::new(140.0, 30.0)),
+                                )
+                                .clicked()
+                            {
+                                actions.push(UiAction::LaunchInvadersEasterEgg);
+                            }
+                        } else if !failed_url.is_empty() {
+                            let q = failed_url
+                                .strip_prefix("https://")
+                                .or_else(|| failed_url.strip_prefix("http://"))
+                                .unwrap_or(&failed_url)
+                                .trim_end_matches('/');
+                            let short_q = if q.len() > 18 { &q[..18] } else { q };
+                            if ui
+                                .add(
+                                    Button::new(
+                                        RichText::new(format!("Search \"{short_q}\""))
+                                            .size(12.5)
+                                            .color(p.text_primary),
+                                    )
+                                    .fill(p.surface_elevated)
+                                    .stroke(Stroke::new(1.0, p.border))
+                                    .corner_radius(CornerRadius::same(CHROME_RADIUS))
+                                    .min_size(Vec2::new(140.0, 30.0)),
+                                )
+                                .clicked()
+                            {
+                                // Always search via configured engine (never navigate back to raw failed host).
+                                let url = config
+                                    .search_engine
+                                    .search_url(&crate::session::percent_encode_query(q));
+                                actions.push(UiAction::NavigateUrl(url));
+                            }
+                        }
+                    },
+                );
+            });
+
+            let url_focused = ui
+                .ctx()
+                .memory(|m| m.has_focus(Id::unique("compact_url_pill")));
+            if crate::session::should_launch_invaders_on_key(
+                true,
+                url_focused,
+                ui.input(|i| i.key_pressed(Key::Space)),
+            ) {
+                actions.push(UiAction::LaunchInvadersEasterEgg);
+            }
+        }
+    }
+
+    // Native in-page Translate bubble (top-right of viewport).
+    crate::translate::show_translate_bubble(
+        ui.ctx(),
+        &p,
+        viewport_rect,
+        &mut anim.translate,
+        actions,
+    );
+
+    // Lightweight translucent Split View drop-zone preview while dragging a tab over outer 25% edges.
+    if let Some(drag_id) = anim.dragging_tab {
+        if let Some(ptr) = ui.ctx().pointer_latest_pos() {
+            let side = crate::session::split_drop_zone(
+                viewport_rect.left(),
+                viewport_rect.top(),
+                viewport_rect.right(),
+                viewport_rect.bottom(),
+                ptr.x,
+                ptr.y,
+            );
+            anim.split_preview_side = side;
+            if let Some(s) = side {
+                let preview_rect = match s {
+                    crate::session::SplitDropSide::Left => Rect::from_min_max(
+                        viewport_rect.left_top(),
+                        pos2(viewport_rect.center().x - 4.0, viewport_rect.bottom()),
+                    ),
+                    crate::session::SplitDropSide::Right => Rect::from_min_max(
+                        pos2(viewport_rect.center().x + 4.0, viewport_rect.top()),
+                        viewport_rect.right_bottom(),
+                    ),
+                }
+                .shrink(10.0);
+                let tint =
+                    Color32::from_rgba_unmultiplied(p.accent.r(), p.accent.g(), p.accent.b(), 42);
+                ui.painter()
+                    .rect_filled(preview_rect, CornerRadius::same(12), tint);
+                ui.painter().rect_stroke(
+                    preview_rect,
+                    CornerRadius::same(12),
+                    Stroke::new(2.0, p.accent),
+                    egui::StrokeKind::Inside,
+                );
+                ui.painter().text(
+                    preview_rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    match s {
+                        crate::session::SplitDropSide::Left => "Drop to split left",
+                        crate::session::SplitDropSide::Right => "Drop to split right",
+                    },
+                    egui::FontId::proportional(14.0),
+                    p.text_primary,
+                );
+                if ui.input(|i| i.pointer.primary_released()) {
+                    actions.push(UiAction::ActivateSplitView {
+                        secondary_tab: drag_id,
+                        side: s,
+                    });
+                    anim.dragging_tab = None;
+                    anim.split_preview_side = None;
+                }
+            }
+        }
+        if ui.input(|i| i.pointer.primary_released()) {
+            anim.dragging_tab = None;
+            anim.split_preview_side = None;
+        }
+    } else {
+        anim.split_preview_side = None;
+    }
+
+    // Draggable center divider & header strip when Split View is active.
+    if let Some(sec_id) = anim.split_secondary_tab {
+        if state.tab(sec_id).is_none() || state.active_tab_id() == Some(sec_id) {
+            anim.split_secondary_tab = None;
+        } else {
+            let ratio = crate::session::clamp_split_ratio(if anim.split_ratio <= 0.0 {
+                0.5
+            } else {
+                anim.split_ratio
+            });
+            anim.split_ratio = ratio;
+            let split_x = viewport_rect.left() + viewport_rect.width() * ratio;
+            let div_rect = Rect::from_min_max(
+                pos2(split_x - 3.0, viewport_rect.top()),
+                pos2(split_x + 3.0, viewport_rect.bottom()),
+            );
+            let div_resp = ui.interact(
+                div_rect,
+                Id::unique("split_view_divider"),
+                Sense::click_and_drag(),
+            );
+            if div_resp.hovered() || div_resp.dragged() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+            }
+            if div_resp.dragged() {
+                if let Some(ptr) = ui.ctx().pointer_latest_pos() {
+                    let new_r = (ptr.x - viewport_rect.left()) / viewport_rect.width().max(1.0);
+                    anim.split_ratio = crate::session::clamp_split_ratio(new_r);
+                }
+            }
+            ui.painter().rect_filled(
+                Rect::from_center_size(div_rect.center(), Vec2::new(2.0, viewport_rect.height())),
+                CornerRadius::ZERO,
+                if div_resp.hovered() || div_resp.dragged() {
+                    p.accent
+                } else {
+                    p.border_contrast
+                },
+            );
+        }
     }
 
     viewport_rect
@@ -685,12 +1091,14 @@ fn show_context_menu(
 
     let bounds = ctx.content_rect();
     let clamped_pos = pos2(
-        menu.screen_pos
-            .x
-            .clamp(bounds.left() + 8.0, (bounds.right() - 196.0).max(bounds.left() + 8.0)),
-        menu.screen_pos
-            .y
-            .clamp(bounds.top() + 8.0, (bounds.bottom() - 260.0).max(bounds.top() + 8.0)),
+        menu.screen_pos.x.clamp(
+            bounds.left() + 8.0,
+            (bounds.right() - 196.0).max(bounds.left() + 8.0),
+        ),
+        menu.screen_pos.y.clamp(
+            bounds.top() + 8.0,
+            (bounds.bottom() - 260.0).max(bounds.top() + 8.0),
+        ),
     );
 
     let area_resp = Area::new(Id::unique("webview_context_menu"))
@@ -701,16 +1109,17 @@ fn show_context_menu(
                 .fill(p.popover_bg)
                 .stroke(Stroke::new(1.0, p.border_contrast))
                 .corner_radius(CornerRadius::same(CHROME_RADIUS))
-                .inner_margin(Margin::same(6))
+                .inner_margin(Margin::same(5))
                 .show(ui, |ui| {
-                    ui.set_width(184.0);
+                    ui.set_width(216.0);
+                    ui.spacing_mut().item_spacing = Vec2::new(0.0, 1.0);
 
                     if !menu.link_url.is_empty() {
-                        if ctx_item(ui, p, "Open link in new tab").clicked() {
+                        if ctx_item_sc(ui, p, "Open link in new tab", "").clicked() {
                             actions.push(UiAction::ContextOpenLink(menu.link_url.clone()));
                             *slot = None;
                         }
-                        if ctx_item(ui, p, "Copy link address").clicked() {
+                        if ctx_item_sc(ui, p, "Copy link address", "").clicked() {
                             actions.push(UiAction::ContextCopyText(menu.link_url.clone()));
                             *slot = None;
                         }
@@ -718,66 +1127,112 @@ fn show_context_menu(
                     }
 
                     if !menu.src_url.is_empty() {
-                        if ctx_item(ui, p, "Save image as...").clicked() {
+                        if ctx_item_sc(ui, p, "Copy image address", "").clicked() {
+                            actions.push(UiAction::ContextCopyText(menu.src_url.clone()));
+                            *slot = None;
+                        }
+                        if ctx_item_sc(ui, p, "Save image as...", "").clicked() {
                             actions.push(UiAction::ContextSaveImage(menu.src_url.clone()));
                             *slot = None;
                         }
-                        if (menu.src_url.starts_with("http://")
-                            || menu.src_url.starts_with("https://"))
-                            && ctx_item(ui, p, "Search image with Google Lens").clicked()
+                        if let Some(lens_url) =
+                            crate::session::build_search_by_image_url(&menu.src_url)
                         {
-                            let encoded = crate::session::percent_encode_query(&menu.src_url);
-                            actions.push(UiAction::OpenNewTabWithUrl(format!(
-                                "https://lens.google.com/uploadbyurl?url={encoded}"
-                            )));
-                            *slot = None;
+                            if ctx_item_sc(ui, p, "Search image with Google Lens", "").clicked() {
+                                actions.push(UiAction::OpenNewTabWithUrl(lens_url));
+                                *slot = None;
+                            }
                         }
                         ui.separator();
                     }
 
                     if menu.is_editable {
-                        if ctx_item(ui, p, "Cut").clicked() {
+                        if ctx_item_sc(ui, p, "Cut", "Ctrl+X").clicked() {
                             actions.push(UiAction::ContextCut);
                             *slot = None;
                         }
-                        if ctx_item(ui, p, "Copy").clicked() {
+                        if ctx_item_sc(ui, p, "Copy", "Ctrl+C").clicked() {
                             actions.push(UiAction::ContextCopySelection);
                             *slot = None;
                         }
-                        if ctx_item(ui, p, "Paste").clicked() {
+                        if ctx_item_sc(ui, p, "Paste", "Ctrl+V").clicked() {
                             actions.push(UiAction::ContextPaste);
                             *slot = None;
                         }
-                        if ctx_item(ui, p, "Select all").clicked() {
+                        if ctx_item_sc(ui, p, "Select all", "Ctrl+A").clicked() {
                             actions.push(UiAction::ContextSelectAll);
                             *slot = None;
                         }
                         ui.separator();
                     } else if !menu.selection_text.is_empty() {
-                        if ctx_item(ui, p, "Copy").clicked() {
+                        if ctx_item_sc(ui, p, "Copy", "Ctrl+C").clicked() {
                             actions.push(UiAction::ContextCopyText(menu.selection_text.clone()));
                             *slot = None;
                         }
                         ui.separator();
                     }
 
-                    if ctx_item(ui, p, "Back").clicked() {
+                    if ctx_item_sc(ui, p, "Back", "Alt+Left").clicked() {
                         actions.push(UiAction::Back);
                         *slot = None;
                     }
-                    if ctx_item(ui, p, "Forward").clicked() {
+                    if ctx_item_sc(ui, p, "Forward", "Alt+Right").clicked() {
                         actions.push(UiAction::Forward);
                         *slot = None;
                     }
-                    if ctx_item(ui, p, "Reload").clicked() {
+                    if ctx_item_sc(ui, p, "Reload", "Ctrl+R").clicked() {
                         actions.push(UiAction::Reload);
                         *slot = None;
                     }
-                    if !menu.page_url.is_empty() && ctx_item(ui, p, "Bookmark page").clicked() {
-                        actions.push(UiAction::ContextBookmarkPage);
+                    ui.separator();
+
+                    if !menu.page_url.is_empty() {
+                        if ctx_item_sc(ui, p, "Save as...", "Ctrl+S").clicked() {
+                            actions.push(UiAction::SaveAsPdf);
+                            *slot = None;
+                        }
+                        if ctx_item_sc(ui, p, "Print...", "Ctrl+P").clicked() {
+                            actions.push(UiAction::PrintPage);
+                            *slot = None;
+                        }
+                        if ctx_item_sc(ui, p, "Copy page link", "").clicked() {
+                            actions.push(UiAction::ContextCopyText(menu.page_url.clone()));
+                            *slot = None;
+                        }
+                        if ctx_item_sc(ui, p, "Create QR code for this page", "").clicked() {
+                            actions.push(UiAction::CreateQrCode(menu.page_url.clone()));
+                            *slot = None;
+                        }
+                        if ctx_item_sc(ui, p, "Bookmark page", "Ctrl+D").clicked() {
+                            actions.push(UiAction::ContextBookmarkPage);
+                            *slot = None;
+                        }
+                    }
+
+                    if !menu.selection_text.trim().is_empty() {
+                        if ctx_item_sc(ui, p, "Translate to English", "").clicked() {
+                            actions.push(UiAction::TranslateSelection(menu.selection_text.clone()));
+                            *slot = None;
+                        }
+                    } else if !menu.page_url.is_empty()
+                        && (menu.page_url.starts_with("http://")
+                            || menu.page_url.starts_with("https://"))
+                    {
+                        if ctx_item_sc(ui, p, "Translate to English", "").clicked() {
+                            actions.push(UiAction::TranslatePage(menu.page_url.clone()));
+                            *slot = None;
+                        }
+                    }
+
+                    ui.separator();
+                    if !menu.page_url.is_empty()
+                        && ctx_item_sc(ui, p, "View page source", "Ctrl+U").clicked()
+                    {
+                        let src = format!("view-source:{}", menu.page_url);
+                        actions.push(UiAction::ContextOpenLink(src));
                         *slot = None;
                     }
-                    if ctx_item(ui, p, "Inspect").clicked() {
+                    if ctx_item_sc(ui, p, "Inspect", "F12").clicked() {
                         actions.push(UiAction::ContextInspect);
                         *slot = None;
                     }
@@ -795,11 +1250,16 @@ fn show_context_menu(
 
 fn small_bar_btn(ui: &mut Ui, p: &Palette, label: &str) -> egui::Response {
     ui.add(
-        Button::new(RichText::new(label).size(11.5).monospace().color(p.text_primary))
-            .fill(p.surface_elevated)
-            .stroke(Stroke::new(1.0, p.border))
-            .corner_radius(CornerRadius::same(CHROME_RADIUS))
-            .min_size(Vec2::new(24.0, 22.0)),
+        Button::new(
+            RichText::new(label)
+                .size(11.5)
+                .monospace()
+                .color(p.text_primary),
+        )
+        .fill(p.surface_elevated)
+        .stroke(Stroke::new(1.0, p.border))
+        .corner_radius(CornerRadius::same(CHROME_RADIUS))
+        .min_size(Vec2::new(24.0, 22.0)),
     )
 }
 
@@ -832,9 +1292,11 @@ pub fn show_permission_prompt_popover(
                     ui.horizontal(|ui| {
                         if ui
                             .add(
-                                Button::new(RichText::new("Allow").size(12.0).color(Color32::WHITE))
-                                    .fill(p.accent)
-                                    .corner_radius(CornerRadius::same(CHROME_RADIUS)),
+                                Button::new(
+                                    RichText::new("Allow").size(12.0).color(Color32::WHITE),
+                                )
+                                .fill(p.accent)
+                                .corner_radius(CornerRadius::same(CHROME_RADIUS)),
                             )
                             .clicked()
                         {
@@ -894,21 +1356,38 @@ pub fn show_js_dialog_modal(
                     } else {
                         format!("{} says", dlg.origin)
                     };
-                    ui.label(RichText::new(heading).size(13.5).strong().color(p.text_primary));
+                    ui.label(
+                        RichText::new(heading)
+                            .size(13.5)
+                            .strong()
+                            .color(p.text_primary),
+                    );
                     ui.add_space(6.0);
-                    ui.label(RichText::new(&dlg.message).size(12.5).color(p.text_secondary));
+                    ui.label(
+                        RichText::new(&dlg.message)
+                            .size(12.5)
+                            .color(p.text_secondary),
+                    );
                     if dlg.kind == "prompt" {
                         ui.add_space(8.0);
-                        ui.add(TextEdit::singleline(&mut dlg.input_text).desired_width(f32::INFINITY));
+                        ui.add(
+                            TextEdit::singleline(&mut dlg.input_text).desired_width(f32::INFINITY),
+                        );
                     }
                     ui.add_space(12.0);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let ok_label = if dlg.kind == "beforeunload" { "Leave" } else { "OK" };
+                        let ok_label = if dlg.kind == "beforeunload" {
+                            "Leave"
+                        } else {
+                            "OK"
+                        };
                         if ui
                             .add(
-                                Button::new(RichText::new(ok_label).size(12.0).color(Color32::WHITE))
-                                    .fill(p.accent)
-                                    .corner_radius(CornerRadius::same(CHROME_RADIUS)),
+                                Button::new(
+                                    RichText::new(ok_label).size(12.0).color(Color32::WHITE),
+                                )
+                                .fill(p.accent)
+                                .corner_radius(CornerRadius::same(CHROME_RADIUS)),
                             )
                             .clicked()
                         {
@@ -1018,9 +1497,13 @@ pub fn show_cert_error_modal(
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
                             .add(
-                                Button::new(RichText::new("Go back (safe)").size(12.0).color(Color32::WHITE))
-                                    .fill(p.accent)
-                                    .corner_radius(CornerRadius::same(CHROME_RADIUS)),
+                                Button::new(
+                                    RichText::new("Go back (safe)")
+                                        .size(12.0)
+                                        .color(Color32::WHITE),
+                                )
+                                .fill(p.accent)
+                                .corner_radius(CornerRadius::same(CHROME_RADIUS)),
                             )
                             .clicked()
                         {
@@ -1031,10 +1514,12 @@ pub fn show_cert_error_modal(
                         }
                         if ui
                             .add(
-                                Button::new(RichText::new("Proceed anyway").size(12.0).color(p.danger))
-                                    .fill(Color32::TRANSPARENT)
-                                    .stroke(Stroke::new(1.0, p.danger))
-                                    .corner_radius(CornerRadius::same(CHROME_RADIUS)),
+                                Button::new(
+                                    RichText::new("Proceed anyway").size(12.0).color(p.danger),
+                                )
+                                .fill(Color32::TRANSPARENT)
+                                .stroke(Stroke::new(1.0, p.danger))
+                                .corner_radius(CornerRadius::same(CHROME_RADIUS)),
                             )
                             .clicked()
                         {
@@ -1095,9 +1580,11 @@ pub fn show_auth_prompt_modal(
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let clicked_ok = ui
                             .add(
-                                Button::new(RichText::new("Sign in").size(12.0).color(Color32::WHITE))
-                                    .fill(p.accent)
-                                    .corner_radius(CornerRadius::same(CHROME_RADIUS)),
+                                Button::new(
+                                    RichText::new("Sign in").size(12.0).color(Color32::WHITE),
+                                )
+                                .fill(p.accent)
+                                .corner_radius(CornerRadius::same(CHROME_RADIUS)),
                             )
                             .clicked();
                         if clicked_ok || submitted_via_enter {
@@ -1155,9 +1642,11 @@ pub fn show_crashed_tab_overlay(
                     ui.add_space(14.0);
                     if ui
                         .add(
-                            Button::new(RichText::new("Reload tab").size(12.0).color(Color32::WHITE))
-                                .fill(p.accent)
-                                .corner_radius(CornerRadius::same(CHROME_RADIUS)),
+                            Button::new(
+                                RichText::new("Reload tab").size(12.0).color(Color32::WHITE),
+                            )
+                            .fill(p.accent)
+                            .corner_radius(CornerRadius::same(CHROME_RADIUS)),
                         )
                         .clicked()
                     {
@@ -1343,11 +1832,28 @@ fn paint_rounded_image(
     painter.add(mesh);
 }
 
-fn ctx_item(ui: &mut Ui, p: &Palette, label: &str) -> egui::Response {
-    ui.add(
-        Button::new(RichText::new(label).size(12.0).color(p.text_primary))
-            .fill(Color32::TRANSPARENT)
-            .corner_radius(CornerRadius::same(CHROME_RADIUS))
-            .min_size(Vec2::new(ui.available_width(), 24.0)),
-    )
+fn ctx_item_sc(ui: &mut Ui, p: &Palette, label: &str, shortcut: &str) -> egui::Response {
+    let w = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 23.0), Sense::click());
+    if resp.hovered() {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(CHROME_RADIUS), p.surface_hover);
+    }
+    ui.painter().text(
+        pos2(rect.left() + 8.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        egui::FontId::proportional(12.0),
+        p.text_primary,
+    );
+    if !shortcut.is_empty() {
+        ui.painter().text(
+            pos2(rect.right() - 8.0, rect.center().y),
+            egui::Align2::RIGHT_CENTER,
+            shortcut,
+            egui::FontId::proportional(10.5),
+            p.text_secondary,
+        );
+    }
+    resp
 }

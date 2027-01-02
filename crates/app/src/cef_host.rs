@@ -9,12 +9,12 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use crate::storage::{downloads_dir, unique_download_path, DownloadEntry, DownloadState};
 use adblock_engine::AdblockEngine;
 use cef::args::Args;
-use egui::CursorIcon;
 use cef::*;
 use core::TabId;
-use crate::storage::{downloads_dir, unique_download_path, DownloadEntry, DownloadState};
+use egui::CursorIcon;
 use egui_winit::winit::event_loop::EventLoopProxy;
 use egui_winit::winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 use egui_winit::winit::platform::scancode::PhysicalKeyExtScancode;
@@ -154,6 +154,7 @@ pub struct CefTabUpdate {
     pub pointer_lock: Option<bool>,
     pub fullscreen: Option<bool>,
     pub playing_audio: Option<bool>,
+    pub translate_texts: Option<Vec<String>>,
 }
 
 #[derive(Default)]
@@ -178,13 +179,16 @@ struct TabBrowser {
     pending_pointer_lock: Option<bool>,
     pending_fullscreen: Option<bool>,
     pending_playing_audio: Option<bool>,
+    pending_translate_texts: Option<Vec<String>>,
 }
 
 #[derive(Default)]
 struct CefShared {
     active_tab: Option<TabId>,
+    secondary_tab: Option<TabId>,
     tabs: HashMap<TabId, TabBrowser>,
     pending_downloads: Vec<DownloadEntry>,
+    parallel_downloads: crate::downloads::ParallelDownloadManager,
     download_callbacks: HashMap<u32, DownloadItemCallback>,
     pending_popups: Vec<(String, bool)>,
     pending_crashes: Vec<(TabId, String)>,
@@ -269,6 +273,26 @@ wrap_app! {
                     cmd.append_switch_with_value(
                         Some(&CefString::from("renderer-process-limit")),
                         Some(&CefString::from("4")),
+                    );
+                }
+                let force_tor = std::env::args().any(|a| a == "--tor");
+                let proxy_mode = if force_tor {
+                    crate::config::ProxyMode::Tor
+                } else {
+                    cfg.proxy_mode
+                };
+                if proxy_mode == crate::config::ProxyMode::Tor
+                    && !crate::config::is_tor_daemon_listening()
+                {
+                    eprintln!(
+                        "[shizu proxy] Local Tor daemon not detected on 127.0.0.1:9050"
+                    );
+                }
+                for (sw, val) in crate::config::format_proxy_cli_args(proxy_mode, &cfg.proxy_address)
+                {
+                    cmd.append_switch_with_value(
+                        Some(&CefString::from(sw.as_str())),
+                        Some(&CefString::from(val.as_str())),
                     );
                 }
                 for sw in [
@@ -838,6 +862,16 @@ wrap_display_handler! {
                     self.shared.notify_if_active(self.tab_id);
                     return 1;
                 }
+                if let Some(texts) = crate::translate::parse_dom_extract_message(&text) {
+                    {
+                        let mut guard = self.shared.inner.lock().unwrap();
+                        if let Some(tb) = guard.tabs.get_mut(&self.tab_id) {
+                            tb.pending_translate_texts = Some(texts);
+                        }
+                    }
+                    self.shared.notify_if_active(self.tab_id);
+                    return 1;
+                }
             }
             0
         }
@@ -944,24 +978,29 @@ wrap_load_handler! {
             if frame.is_none_or(|f| f.is_main() == 0) || error_code == Errorcode::ABORTED {
                 return;
             }
-            let is_offline = error_code == Errorcode::INTERNET_DISCONNECTED
-                || error_code == Errorcode::NAME_NOT_RESOLVED
-                || error_code == Errorcode::CONNECTION_REFUSED
-                || error_code == Errorcode::CONNECTION_FAILED
-                || error_code == Errorcode::ADDRESS_UNREACHABLE;
-            if !is_offline {
-                return;
-            }
-            let err_str = error_text
-                .map(|s| s.to_string())
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| "NO_CONNECTION".to_owned());
-            let url_str = failed_url.map(|s| s.to_string()).unwrap_or_default();
-            let msg = if url_str.is_empty() {
-                err_str
+            let code_name = if error_code == Errorcode::INTERNET_DISCONNECTED {
+                "ERR_INTERNET_DISCONNECTED"
+            } else if error_code == Errorcode::NAME_NOT_RESOLVED {
+                "ERR_NAME_NOT_RESOLVED"
+            } else if error_code == Errorcode::CONNECTION_REFUSED {
+                "ERR_CONNECTION_REFUSED"
+            } else if error_code == Errorcode::CONNECTION_FAILED {
+                "ERR_CONNECTION_FAILED"
+            } else if error_code == Errorcode::ADDRESS_UNREACHABLE {
+                "ERR_ADDRESS_UNREACHABLE"
+            } else if error_code == Errorcode::CONNECTION_TIMED_OUT {
+                "ERR_CONNECTION_TIMED_OUT"
+            } else if error_code == Errorcode::NETWORK_CHANGED {
+                "ERR_NETWORK_CHANGED"
+            } else if error_code == Errorcode::NETWORK_IO_SUSPENDED {
+                "ERR_NETWORK_IO_SUSPENDED"
+            } else if error_code == Errorcode::INVALID_URL {
+                "ERR_INVALID_URL"
             } else {
-                format!("{err_str} ({url_str})")
+                return;
             };
+            let url_str = failed_url.map(|s| s.to_string()).unwrap_or_default();
+            let msg = format!("{code_name}|{url_str}");
             {
                 let mut guard = self.shared.inner.lock().unwrap();
                 if let Some(tb) = guard.tabs.get_mut(&self.tab_id) {
@@ -1892,35 +1931,77 @@ wrap_download_handler! {
             let target_path = unique_download_path(&dir, &suggested);
             let path_str = target_path.to_string_lossy().into_owned();
 
+            let mut dl_meta: Option<(u32, String, String, u64)> = None;
             if let Some(item) = download_item {
+                let id = item.id();
+                let url = CefString::from(&item.url()).to_string();
+                let ts = crate::storage::now_unix_secs();
                 let filename = target_path
                     .file_name()
                     .and_then(|n| n.to_str())
                     .unwrap_or(&suggested)
                     .to_owned();
                 let entry = DownloadEntry {
-                    id: item.id(),
-                    filename,
-                    url: CefString::from(&item.url()).to_string(),
+                    id,
+                    filename: filename.clone(),
+                    url: url.clone(),
                     path: target_path.clone(),
                     received_bytes: item.received_bytes(),
                     total_bytes: item.total_bytes(),
                     speed_bps: item.current_speed(),
                     is_paused: false,
                     state: DownloadState::InProgress,
-                    timestamp_unix: crate::storage::now_unix_secs(),
+                    timestamp_unix: ts,
                 };
                 self.shared.inner.lock().unwrap().pending_downloads.push(entry);
                 let _ = self.shared.proxy.send_event(AppEvent::CefDirty);
+                dl_meta = Some((id, url, filename, ts));
             }
 
             if let Some(cb) = callback {
-                let ask_where_to_save = self.shared.inner.lock().unwrap().cached_ask_where_to_save;
+                let (ask_where_to_save, parallel_mgr) = {
+                    let g = self.shared.inner.lock().unwrap();
+                    (g.cached_ask_where_to_save, g.parallel_downloads.clone())
+                };
+                let parallel_enabled = !ask_where_to_save
+                    && crate::storage::load_settings().parallel_downloads
+                    && dl_meta
+                        .as_ref()
+                        .is_some_and(|(_, u, _, _)| u.starts_with("http://") || u.starts_with("https://"));
                 if ask_where_to_save {
                     let cb_clone = cb.clone();
                     std::thread::spawn(move || {
                         if let Some(chosen) = pick_save_file_native(&path_str) {
                             let cef_path = CefString::from(chosen.as_str());
+                            cb_clone.cont(Some(&cef_path), 0);
+                        }
+                    });
+                } else if parallel_enabled {
+                    let cb_clone = cb.clone();
+                    let proxy = self.shared.proxy.clone();
+                    let target_for_par = target_path.clone();
+                    let (id, url, filename, ts) = dl_meta.expect("checked is_some_and");
+                    std::thread::spawn(move || {
+                        if let Some(probe) = crate::downloads::probe_parallel_range(&url) {
+                            let cb_fb = cb_clone.clone();
+                            let path_fb = path_str.clone();
+                            let proxy_fb = proxy.clone();
+                            parallel_mgr.start_download(
+                                id,
+                                url,
+                                filename,
+                                target_for_par,
+                                probe,
+                                ts,
+                                move || {
+                                    let cef_path = CefString::from(path_fb.as_str());
+                                    cb_fb.cont(Some(&cef_path), 0);
+                                    let _ = proxy_fb.send_event(AppEvent::CefDirty);
+                                },
+                            );
+                            let _ = proxy.send_event(AppEvent::CefDirty);
+                        } else {
+                            let cef_path = CefString::from(path_str.as_str());
                             cb_clone.cont(Some(&cef_path), 0);
                         }
                     });
@@ -2848,7 +2929,14 @@ pub fn run_raw_window(url: &str) {
         ..Default::default()
     };
     let url_s = CefString::from(url);
-    browser_host_create_browser(Some(&wi), Some(&mut client), Some(&url_s), Some(&bs), None, None);
+    browser_host_create_browser(
+        Some(&wi),
+        Some(&mut client),
+        Some(&url_s),
+        Some(&bs),
+        None,
+        None,
+    );
     run_message_loop();
     shutdown();
 }
@@ -2857,7 +2945,11 @@ pub fn try_execute_subprocess() -> Option<i32> {
     let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
     let args = Args::new();
     let mut app = BrowserCefApp::new();
-    let code = execute_process(Some(args.as_main_args()), Some(&mut app), std::ptr::null_mut());
+    let code = execute_process(
+        Some(args.as_main_args()),
+        Some(&mut app),
+        std::ptr::null_mut(),
+    );
     if code >= 0 {
         Some(code)
     } else {
@@ -2920,7 +3012,8 @@ impl CefHost {
         let args = Args::new();
         let mut app = BrowserCefApp::new();
         let allow_no_sandbox = std::env::args().any(|a| a == "--no-sandbox")
-            || std::env::var("SHIZU_NO_SANDBOX").is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+            || std::env::var("SHIZU_NO_SANDBOX")
+                .is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
         if allow_no_sandbox {
             eprintln!("[shizu security] WARNING: Chromium sandbox disabled via --no-sandbox/SHIZU_NO_SANDBOX=1");
         }
@@ -2981,7 +3074,12 @@ impl CefHost {
             return;
         }
         // Avoid passing chrome://newtab/ to an off-the-record/incognito profile.
-        if private && url.trim().to_ascii_lowercase().starts_with("chrome://newtab") {
+        if private
+            && url
+                .trim()
+                .to_ascii_lowercase()
+                .starts_with("chrome://newtab")
+        {
             return;
         }
         {
@@ -3018,7 +3116,11 @@ impl CefHost {
         };
         let target_fps = {
             let g = self.shared.inner.lock().unwrap();
-            if g.target_fps > 0 { g.target_fps } else { 144 }
+            if g.target_fps > 0 {
+                g.target_fps
+            } else {
+                144
+            }
         };
         let browser_settings = BrowserSettings {
             windowless_frame_rate: target_fps,
@@ -3147,21 +3249,37 @@ impl CefHost {
         };
 
         if let Some(prev) = prev_browser {
-            if let Some(host) = prev.host() {
-                host.was_hidden(1);
-                host.set_windowless_frame_rate(1);
+            let keep_secondary = {
+                let g = self.shared.inner.lock().unwrap();
+                g.secondary_tab.is_some_and(|sid| {
+                    g.tabs
+                        .get(&sid)
+                        .and_then(|tb| tb.browser.as_ref())
+                        .is_some_and(|sb| sb.identifier() == prev.identifier())
+                })
+            };
+            if !keep_secondary {
+                if let Some(host) = prev.host() {
+                    host.was_hidden(1);
+                    host.set_windowless_frame_rate(1);
+                }
             }
         }
         if let Some(next) = next_browser {
             let fps = {
                 let g = self.shared.inner.lock().unwrap();
-                if g.target_fps > 0 { g.target_fps } else { 144 }
+                if g.target_fps > 0 {
+                    g.target_fps
+                } else {
+                    144
+                }
             };
             if let Some(host) = next.host() {
                 host.was_hidden(0);
                 host.set_windowless_frame_rate(fps);
                 host.was_resized();
                 host.invalidate(PaintElementType::VIEW);
+                host.set_focus(1);
             }
         }
         cached
@@ -3299,30 +3417,48 @@ impl CefHost {
     }
 
     pub fn edit_cut(&self, tab_id: TabId) {
-        if let Some(frame) = self.browser_for(tab_id).and_then(|b| b.focused_frame().or_else(|| b.main_frame())) {
+        if let Some(frame) = self
+            .browser_for(tab_id)
+            .and_then(|b| b.focused_frame().or_else(|| b.main_frame()))
+        {
             frame.cut();
         }
     }
 
     pub fn edit_copy(&self, tab_id: TabId) {
-        if let Some(frame) = self.browser_for(tab_id).and_then(|b| b.focused_frame().or_else(|| b.main_frame())) {
+        if let Some(frame) = self
+            .browser_for(tab_id)
+            .and_then(|b| b.focused_frame().or_else(|| b.main_frame()))
+        {
             frame.copy();
         }
     }
 
     pub fn edit_paste(&self, tab_id: TabId) {
-        if let Some(frame) = self.browser_for(tab_id).and_then(|b| b.focused_frame().or_else(|| b.main_frame())) {
+        if let Some(frame) = self
+            .browser_for(tab_id)
+            .and_then(|b| b.focused_frame().or_else(|| b.main_frame()))
+        {
             frame.paste();
         }
     }
 
     pub fn edit_paste_plain(&self, tab_id: TabId) {
-        if let Some(frame) = self.browser_for(tab_id).and_then(|b| b.focused_frame().or_else(|| b.main_frame())) {
+        if let Some(frame) = self
+            .browser_for(tab_id)
+            .and_then(|b| b.focused_frame().or_else(|| b.main_frame()))
+        {
             frame.paste_and_match_style();
         }
     }
 
-    pub fn ime_set_composition(&self, tab_id: TabId, text: &str, range_start: usize, range_end: usize) {
+    pub fn ime_set_composition(
+        &self,
+        tab_id: TabId,
+        text: &str,
+        range_start: usize,
+        range_end: usize,
+    ) {
         if let Some(host) = self.browser_for(tab_id).and_then(|b| b.host()) {
             let s = CefString::from(text);
             let replacement = Range {
@@ -3365,9 +3501,8 @@ impl CefHost {
                 let dn = CefString::from(name);
                 drag_data.add_file(Some(&p), Some(&dn));
                 let ev = MouseEvent { x, y, modifiers: 0 };
-                let ops = DragOperationsMask::from(
-                    sys::cef_drag_operations_mask_t::DRAG_OPERATION_COPY,
-                );
+                let ops =
+                    DragOperationsMask::from(sys::cef_drag_operations_mask_t::DRAG_OPERATION_COPY);
                 host.drag_target_drag_enter(
                     Some(&mut std::clone::Clone::clone(&drag_data)),
                     Some(&ev),
@@ -3442,7 +3577,10 @@ impl CefHost {
     }
 
     pub fn edit_select_all(&self, tab_id: TabId) {
-        if let Some(frame) = self.browser_for(tab_id).and_then(|b| b.focused_frame().or_else(|| b.main_frame())) {
+        if let Some(frame) = self
+            .browser_for(tab_id)
+            .and_then(|b| b.focused_frame().or_else(|| b.main_frame()))
+        {
             frame.select_all();
         }
     }
@@ -3474,7 +3612,15 @@ impl CefHost {
         }
     }
 
-    pub fn send_mouse_wheel(&self, tab_id: TabId, x: i32, y: i32, dx: i32, dy: i32, modifiers: u32) {
+    pub fn send_mouse_wheel(
+        &self,
+        tab_id: TabId,
+        x: i32,
+        y: i32,
+        dx: i32,
+        dy: i32,
+        modifiers: u32,
+    ) {
         if let Some(browser) = self.browser_for(tab_id) {
             if let Some(host) = browser.host() {
                 let ev = MouseEvent { x, y, modifiers };
@@ -3485,7 +3631,9 @@ impl CefHost {
 
     pub fn send_pointer_lock_motion(&self, tab_id: TabId, dx: f64, dy: f64) {
         if let Some(frame) = self.browser_for(tab_id).and_then(|b| b.main_frame()) {
-            let js = format!("if(window.__nbDispatchLockedMove)window.__nbDispatchLockedMove({dx:.3},{dy:.3});");
+            let js = format!(
+                "if(window.__nbDispatchLockedMove)window.__nbDispatchLockedMove({dx:.3},{dy:.3});"
+            );
             let code = CefString::from(js.as_str());
             let url = CefString::from("browser://pointer-lock-motion");
             frame.execute_java_script(Some(&code), Some(&url), 1);
@@ -3654,8 +3802,15 @@ impl CefHost {
     }
 
     pub fn take_downloads(&self) -> Vec<DownloadEntry> {
-        let mut guard = self.shared.inner.lock().unwrap();
-        std::mem::take(&mut guard.pending_downloads)
+        let (mut out, mgr) = {
+            let mut guard = self.shared.inner.lock().unwrap();
+            (
+                std::mem::take(&mut guard.pending_downloads),
+                guard.parallel_downloads.clone(),
+            )
+        };
+        out.extend(mgr.take_updates());
+        out
     }
 
     pub fn set_target_fps(&self, fps: i32) {
@@ -3738,7 +3893,13 @@ impl CefHost {
     }
 
     pub fn respond_permission(&self, id: u64, allow: bool) {
-        let cb = self.shared.inner.lock().unwrap().permission_callbacks.remove(&id);
+        let cb = self
+            .shared
+            .inner
+            .lock()
+            .unwrap()
+            .permission_callbacks
+            .remove(&id);
         if let Some(cb) = cb {
             match cb {
                 PendingPermCallback::Media {
@@ -3764,7 +3925,13 @@ impl CefHost {
     }
 
     pub fn respond_jsdialog(&self, id: u64, accept: bool, input: &str) {
-        let cb = self.shared.inner.lock().unwrap().jsdialog_callbacks.remove(&id);
+        let cb = self
+            .shared
+            .inner
+            .lock()
+            .unwrap()
+            .jsdialog_callbacks
+            .remove(&id);
         if let Some(cb) = cb {
             let s = CefString::from(input);
             cb.cont(i32::from(accept), Some(&s));
@@ -3789,13 +3956,7 @@ impl CefHost {
     }
 
     pub fn respond_auth_prompt(&self, id: u64, username: &str, password: &str, submit: bool) {
-        let cb = self
-            .shared
-            .inner
-            .lock()
-            .unwrap()
-            .auth_callbacks
-            .remove(&id);
+        let cb = self.shared.inner.lock().unwrap().auth_callbacks.remove(&id);
         if let Some(cb) = cb {
             if submit {
                 let u = CefString::from(username);
@@ -3808,19 +3969,42 @@ impl CefHost {
     }
 
     pub fn pause_download(&self, id: u32) {
-        if let Some(cb) = self.shared.inner.lock().unwrap().download_callbacks.get(&id).cloned() {
+        if let Some(cb) = self
+            .shared
+            .inner
+            .lock()
+            .unwrap()
+            .download_callbacks
+            .get(&id)
+            .cloned()
+        {
             cb.pause();
         }
     }
 
     pub fn resume_download(&self, id: u32) {
-        if let Some(cb) = self.shared.inner.lock().unwrap().download_callbacks.get(&id).cloned() {
+        if let Some(cb) = self
+            .shared
+            .inner
+            .lock()
+            .unwrap()
+            .download_callbacks
+            .get(&id)
+            .cloned()
+        {
             cb.resume();
         }
     }
 
     pub fn cancel_download(&self, id: u32) {
-        if let Some(cb) = self.shared.inner.lock().unwrap().download_callbacks.remove(&id) {
+        if let Some(cb) = self
+            .shared
+            .inner
+            .lock()
+            .unwrap()
+            .download_callbacks
+            .remove(&id)
+        {
             cb.cancel();
         }
     }
@@ -3848,7 +4032,81 @@ impl CefHost {
                 let settings = BrowserSettings::default();
                 let mut client = DevToolsClient::new();
                 let pt = Point::default();
-                host.show_dev_tools(Some(&window_info), Some(&mut client), Some(&settings), Some(&pt));
+                host.show_dev_tools(
+                    Some(&window_info),
+                    Some(&mut client),
+                    Some(&settings),
+                    Some(&pt),
+                );
+            }
+        }
+    }
+
+    pub fn set_secondary_tab(&self, next_sec: Option<TabId>) {
+        let (prev_browser, next_browser, fps) = {
+            let mut guard = self.shared.inner.lock().unwrap();
+            let prev = guard.secondary_tab;
+            if prev == next_sec {
+                return;
+            }
+            guard.secondary_tab = next_sec;
+            let prev_b = prev
+                .filter(|p| Some(*p) != guard.active_tab)
+                .and_then(|id| guard.tabs.get(&id).and_then(|tb| tb.browser.clone()));
+            let next_b = next_sec.and_then(|id| {
+                if let Some(tb) = guard.tabs.get_mut(&id) {
+                    tb.frame_dirty = true;
+                    tb.browser.clone()
+                } else {
+                    None
+                }
+            });
+            let fps = if guard.target_fps > 0 {
+                guard.target_fps
+            } else {
+                60
+            };
+            (prev_b, next_b, fps)
+        };
+        if let Some(prev) = prev_browser {
+            if let Some(host) = prev.host() {
+                host.was_hidden(1);
+                host.set_windowless_frame_rate(1);
+            }
+        }
+        if let Some(next) = next_browser {
+            if let Some(host) = next.host() {
+                host.was_hidden(0);
+                host.set_windowless_frame_rate(fps);
+                host.was_resized();
+                host.invalidate(PaintElementType::VIEW);
+            }
+        }
+    }
+
+    pub fn resize_tab(&self, tab_id: TabId, width: u32, height: u32, _scale: f32) {
+        let browser = {
+            let guard = self.shared.inner.lock().unwrap();
+            guard.tabs.get(&tab_id).and_then(|tb| tb.browser.clone())
+        };
+        if let Some(b) = browser {
+            if let Some(host) = b.host() {
+                let _ = (width, height);
+                host.was_resized();
+            }
+        }
+    }
+
+    pub fn execute_js(&self, tab_id: TabId, script: &str) {
+        let browser = {
+            let guard = self.shared.inner.lock().unwrap();
+            guard.tabs.get(&tab_id).and_then(|tb| tb.browser.clone())
+        };
+        if let Some(b) = browser {
+            if let Some(frame) = b.main_frame() {
+                let code = CefString::from(script);
+                let url = CefString::from("browser://translate");
+                frame.execute_java_script(Some(&code), Some(&url), 1);
             }
         }
     }
@@ -3856,18 +4114,20 @@ impl CefHost {
     pub fn take_updates(&self) -> Vec<CefTabUpdate> {
         let mut guard = self.shared.inner.lock().unwrap();
         let active_tab = guard.active_tab;
+        let secondary_tab = guard.secondary_tab;
         let mut out = Vec::new();
 
         for (&tab_id, tb) in &mut guard.tabs {
+            let is_visible = active_tab == Some(tab_id) || secondary_tab == Some(tab_id);
             let is_active = active_tab == Some(tab_id);
-            let frame = if is_active && tb.frame_dirty {
+            let frame = if is_visible && tb.frame_dirty {
                 tb.frame_dirty = false;
                 tb.cached_frame.take()
             } else {
                 None
             };
             #[cfg(target_os = "linux")]
-            let dmabuf = if is_active {
+            let dmabuf = if is_visible {
                 tb.pending_dmabuf.take()
             } else {
                 None
@@ -3888,6 +4148,7 @@ impl CefHost {
             let pointer_lock = tb.pending_pointer_lock.take();
             let fullscreen = tb.pending_fullscreen.take();
             let playing_audio = tb.pending_playing_audio.take();
+            let translate_texts = tb.pending_translate_texts.take();
             let blocked_count = if tb.blocked_dirty {
                 tb.blocked_dirty = false;
                 Some(tb.blocked_count)
@@ -3914,6 +4175,7 @@ impl CefHost {
                 || pointer_lock.is_some()
                 || fullscreen.is_some()
                 || playing_audio.is_some()
+                || translate_texts.is_some()
             {
                 out.push(CefTabUpdate {
                     tab_id,
@@ -3932,6 +4194,7 @@ impl CefHost {
                     pointer_lock,
                     fullscreen,
                     playing_audio,
+                    translate_texts,
                 });
             }
         }
@@ -4418,7 +4681,10 @@ fn describe_media_permissions(mask: u32) -> (String, String) {
     let video = (mask & 2) != 0;
     let screen = (mask & (4 | 8)) != 0;
     match (video, audio, screen) {
-        (true, true, _) => ("media_av".to_owned(), "use your camera and microphone".to_owned()),
+        (true, true, _) => (
+            "media_av".to_owned(),
+            "use your camera and microphone".to_owned(),
+        ),
         (true, false, false) => ("camera".to_owned(), "use your camera".to_owned()),
         (false, true, false) => ("microphone".to_owned(), "use your microphone".to_owned()),
         (_, _, true) => ("screen_capture".to_owned(), "share your screen".to_owned()),
@@ -4441,7 +4707,10 @@ fn describe_prompt_permissions(mask: u32) -> (String, String) {
     } else if has(sys::cef_permission_request_types_t::CEF_PERMISSION_TYPE_MIC_STREAM) {
         ("microphone".to_owned(), "use your microphone".to_owned())
     } else if has(sys::cef_permission_request_types_t::CEF_PERMISSION_TYPE_POINTER_LOCK) {
-        ("pointer_lock".to_owned(), "lock your mouse pointer".to_owned())
+        (
+            "pointer_lock".to_owned(),
+            "lock your mouse pointer".to_owned(),
+        )
     } else {
         (format!("perm_{mask}"), "access site permissions".to_owned())
     }

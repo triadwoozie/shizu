@@ -46,7 +46,8 @@ pub const MOD_CATALOG: &[ModEntry] = &[
         name: "Strict Privacy Shields",
         category: "Privacy",
         author: "Shizu Core",
-        description: "Enables HTTPS-first, Do Not Track, Strict Site Isolation, and cosmetic blocking.",
+        description:
+            "Enables HTTPS-first, Do Not Track, Strict Site Isolation, and cosmetic blocking.",
     },
     ModEntry {
         id: "battery-lru",

@@ -3,9 +3,7 @@
 use adblock_engine::AdblockEngine;
 use core::BrowserState;
 
-use crate::autocomplete::{
-    build_local_suggestions, parse_opensearch_suggestions, SuggestionKind,
-};
+use crate::autocomplete::{build_local_suggestions, parse_opensearch_suggestions, SuggestionKind};
 use crate::config::{
     load_settings_from, save_settings_to, SearchEngine, StartupBehavior, TabLayout, ThemeMode,
     UiConfig,
@@ -16,7 +14,8 @@ use crate::{clean_initial_state, normalize_or_search_url};
 
 #[test]
 fn settings_json_round_trip_and_corrupt_fallback() {
-    let tmp = std::env::temp_dir().join(format!("browser_test_settings_{}.json", std::process::id()));
+    let tmp =
+        std::env::temp_dir().join(format!("browser_test_settings_{}.json", std::process::id()));
     let _ = std::fs::remove_file(&tmp);
 
     // Missing file -> defaults
@@ -87,7 +86,9 @@ fn omnibox_url_normalization_local_ranking_and_ddg_parsing() {
 
     let local = build_local_suggestions("rust", &state, &bookmarks, &history);
     assert!(local.iter().any(|s| s.kind == SuggestionKind::Bookmark));
-    assert!(local.iter().any(|s| matches!(s.kind, SuggestionKind::OpenTab(_))));
+    assert!(local
+        .iter()
+        .any(|s| matches!(s.kind, SuggestionKind::OpenTab(_))));
 
     let internal = build_local_suggestions("settings", &state, &bookmarks, &history);
     assert!(internal.iter().any(|s| s.url == "browser://settings"));
@@ -178,10 +179,12 @@ fn download_collision_path_naming() {
 
 #[test]
 fn bookmark_favicon_host_isolation() {
-    assert!(FaviconCache::is_valid_favicon_url(
-        "github.com",
-        "https://github.githubassets.com/favicons/favicon.svg"
-    ) == false);
+    assert!(
+        FaviconCache::is_valid_favicon_url(
+            "github.com",
+            "https://github.githubassets.com/favicons/favicon.svg"
+        ) == false
+    );
     assert!(FaviconCache::is_valid_favicon_url(
         "github.com",
         "https://github.com/favicon.ico"
@@ -199,14 +202,20 @@ fn bookmark_favicon_host_isolation() {
         "https://duckduckgo.com/favicon.ico"
     ));
     assert_ne!(sanitize_host("github.com"), sanitize_host("duckduckgo.com"));
-    assert_ne!(sanitize_host("youtube.com"), sanitize_host("duckduckgo.com"));
+    assert_ne!(
+        sanitize_host("youtube.com"),
+        sanitize_host("duckduckgo.com")
+    );
 }
 
 #[test]
 fn fx_theme_css_color_and_manifest_parsing() {
     use crate::fx_theme::{parse_css_color, FxTheme};
     assert_eq!(parse_css_color("rgb(26, 21, 37)"), Some([26, 21, 37, 255]));
-    assert_eq!(parse_css_color("rgba(22, 8, 33, 0.5)"), Some([22, 8, 33, 128]));
+    assert_eq!(
+        parse_css_color("rgba(22, 8, 33, 0.5)"),
+        Some([22, 8, 33, 128])
+    );
     assert_eq!(parse_css_color("#1a1525"), Some([0x1a, 0x15, 0x25, 255]));
     assert_eq!(parse_css_color("#fff"), Some([255, 255, 255, 255]));
 
@@ -233,9 +242,18 @@ fn url_display_and_internal_tab_icons() {
     use crate::ui::sidebar::internal_tab_icon;
     use crate::ui::url_bar::format_display_url;
 
-    assert_eq!(format_display_url("https://www.google.com/webhp?hl=en"), "google.com");
-    assert_eq!(format_display_url("https://github.com/org/repo"), "github.com");
-    assert_eq!(format_display_url("browser://settings"), "browser://settings");
+    assert_eq!(
+        format_display_url("https://www.google.com/webhp?hl=en"),
+        "google.com"
+    );
+    assert_eq!(
+        format_display_url("https://github.com/org/repo"),
+        "github.com"
+    );
+    assert_eq!(
+        format_display_url("browser://settings"),
+        "browser://settings"
+    );
 
     assert_eq!(internal_tab_icon(""), IconKind::Plus);
     assert_eq!(internal_tab_icon("browser://settings"), IconKind::Gear);
@@ -333,8 +351,14 @@ fn window_controls_styles_positions_and_persistence() {
 
     assert_eq!(WindowControlsStyle::None.reserved_width(), 0.0);
     assert!(WindowControlsStyle::CloseOnly.reserved_width() > 0.0);
-    assert!(WindowControlsStyle::TrafficLights.reserved_width() > WindowControlsStyle::CloseOnly.reserved_width());
-    assert!(WindowControlsStyle::Standard.reserved_width() >= WindowControlsStyle::TrafficLights.reserved_width());
+    assert!(
+        WindowControlsStyle::TrafficLights.reserved_width()
+            > WindowControlsStyle::CloseOnly.reserved_width()
+    );
+    assert!(
+        WindowControlsStyle::Standard.reserved_width()
+            >= WindowControlsStyle::TrafficLights.reserved_width()
+    );
 
     for &pos in &positions {
         for &style in &styles {
@@ -379,9 +403,9 @@ fn compact_mode_metrics_across_layouts() {
     let normal = LayoutMetrics::for_compact(false);
     let compact = LayoutMetrics::for_compact(true);
 
-    // Horizontal top bar: 82px normal vs 68px compact.
+    // Horizontal top bar: 82px normal vs 66px compact.
     assert_eq!(normal.tab_strip_height + normal.nav_toolbar_height, 82.0);
-    assert!(compact.tab_strip_height + compact.nav_toolbar_height < 82.0);
+    assert_eq!(compact.tab_strip_height + compact.nav_toolbar_height, 66.0);
     assert!(compact.url_pill_height < normal.url_pill_height);
 
     // Vertical sidebar: expanded & collapsed are tighter in compact mode.
@@ -405,8 +429,7 @@ fn reels_mpv_fallback_url_resolution() {
         Some("https://www.instagram.com/reel/XYZ/")
     );
     assert_eq!(
-        resolve_mpv_target_url("https://scontent.cdninstagram.com/v/video.mp4", "")
-            .as_deref(),
+        resolve_mpv_target_url("https://scontent.cdninstagram.com/v/video.mp4", "").as_deref(),
         Some("https://scontent.cdninstagram.com/v/video.mp4")
     );
     assert!(resolve_mpv_target_url("blob:https://www.instagram.com/abc", "").is_none());
@@ -416,16 +439,28 @@ fn reels_mpv_fallback_url_resolution() {
 fn clipboard_mime_selection_and_uri_parsing() {
     use crate::{parse_uri_list_paths, select_clipboard_mime};
 
-    assert_eq!(select_clipboard_mime("text/plain\nimage/png\n"), Some("image/png"));
-    assert_eq!(select_clipboard_mime("image/jpeg\ntext/html\n"), Some("image/jpeg"));
+    assert_eq!(
+        select_clipboard_mime("text/plain\nimage/png\n"),
+        Some("image/png")
+    );
+    assert_eq!(
+        select_clipboard_mime("image/jpeg\ntext/html\n"),
+        Some("image/jpeg")
+    );
     assert_eq!(select_clipboard_mime("image/webp\n"), Some("image/webp"));
     assert_eq!(select_clipboard_mime("image/gif\n"), Some("image/gif"));
-    assert_eq!(select_clipboard_mime("text/uri-list\ntext/plain\n"), Some("text/uri-list"));
+    assert_eq!(
+        select_clipboard_mime("text/uri-list\ntext/plain\n"),
+        Some("text/uri-list")
+    );
     assert_eq!(select_clipboard_mime("text/plain;charset=utf-8\n"), None);
 
     let tmp = std::env::temp_dir().join("shizu-clipboard-uri-test.txt");
     let _ = std::fs::write(&tmp, b"ok");
-    let uri = format!("# comment\nfile://{}\nfile:///nonexistent/missing-shizu-file.png\n", tmp.display());
+    let uri = format!(
+        "# comment\nfile://{}\nfile:///nonexistent/missing-shizu-file.png\n",
+        tmp.display()
+    );
     let paths = parse_uri_list_paths(&uri);
     assert_eq!(paths, vec![tmp.clone()]);
     let _ = std::fs::remove_file(&tmp);
@@ -437,7 +472,11 @@ fn accent_presets_serde_aliases_and_no_eva_amber_label() {
     use crate::theme::ease_out_cubic;
 
     for &preset in AccentPreset::ALL_SWATCHES {
-        assert!(!preset.label().contains("EVA"), "unexpected label: {}", preset.label());
+        assert!(
+            !preset.label().contains("EVA"),
+            "unexpected label: {}",
+            preset.label()
+        );
     }
     assert_eq!(AccentPreset::Amber.label(), "Amber");
     assert_eq!(
@@ -526,11 +565,16 @@ fn deferred_cef_resize_debounces_and_fires_once() {
     assert_eq!(r.poll((800, 600, 1.0), true, t0, debounce), None);
     assert!(r.has_pending());
     assert_eq!(
-        r.poll((820, 600, 1.0), true, t0 + Duration::from_millis(120), debounce),
+        r.poll(
+            (820, 600, 1.0),
+            true,
+            t0 + Duration::from_millis(120),
+            debounce
+        ),
         None
     );
 
-    // Animation stops after >debounce since initial change -> fires immediately (true throttle).
+    // Animation stops after 130ms (> 90ms debounce from initial change at t0) -> fires immediately (true throttle).
     let t1 = t0 + Duration::from_millis(130);
     assert_eq!(
         r.poll((820, 600, 1.0), false, t1, debounce),
@@ -545,9 +589,29 @@ fn deferred_cef_resize_debounces_and_fires_once() {
 
     // Same size again -> does not re-fire.
     assert_eq!(
-        r.poll((820, 600, 1.0), false, t2 + Duration::from_millis(200), debounce),
+        r.poll(
+            (820, 600, 1.0),
+            false,
+            t1 + Duration::from_millis(200),
+            debounce
+        ),
         None
     );
+
+    // Subsequent resize within debounce window waits until debounce elapses.
+    let t2 = t1 + Duration::from_millis(210);
+    assert_eq!(r.poll((860, 600, 1.0), false, t2, debounce), None);
+    assert!(r.has_pending());
+    assert_eq!(
+        r.poll(
+            (860, 600, 1.0),
+            false,
+            t2 + Duration::from_millis(100),
+            debounce
+        ),
+        Some((860, 600, 1.0))
+    );
+    assert!(!r.has_pending());
 }
 
 #[test]
@@ -577,7 +641,9 @@ fn extension_click_routing_and_manifest_urls() {
 
     // Manifest with 32-char Chrome ID directory parses MV3 action.default_popup and options_ui.page.
     let expected_id = "lkhibglpipabmpokebebeanofnkocccd";
-    let dir = std::env::temp_dir().join(format!("shizu_ext_test_{}", std::process::id())).join("sample-ext");
+    let dir = std::env::temp_dir()
+        .join(format!("shizu_ext_test_{}", std::process::id()))
+        .join("sample-ext");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
@@ -617,7 +683,10 @@ fn deferred_cef_resize_fade_settles_to_zero() {
     // Initial resize does not trigger a fade veil (no previous frame yet).
     assert_eq!(r.poll((800, 600, 1.0), false, t0, debounce), None);
     let t1 = t0 + Duration::from_millis(100);
-    assert_eq!(r.poll((800, 600, 1.0), false, t1, debounce), Some((800, 600, 1.0)));
+    assert_eq!(
+        r.poll((800, 600, 1.0), false, t1, debounce),
+        Some((800, 600, 1.0))
+    );
     assert_eq!(r.fade_alpha(t1), 0.0);
 
     // Subsequent resize after animation settles triggers cubic-out fade veil.
@@ -626,7 +695,10 @@ fn deferred_cef_resize_fade_settles_to_zero() {
     assert!(r.has_pending());
     // Animation stops after >= debounce since pending changed -> fires immediately.
     let t3 = t2 + Duration::from_millis(120);
-    assert_eq!(r.poll((1000, 600, 1.0), false, t3, debounce), Some((1000, 600, 1.0)));
+    assert_eq!(
+        r.poll((1000, 600, 1.0), false, t3, debounce),
+        Some((1000, 600, 1.0))
+    );
 
     let a_start = r.fade_alpha(t3);
     let a_mid = r.fade_alpha(t3 + Duration::from_millis(45));
@@ -703,7 +775,9 @@ fn bookmark_title_sanitization_and_chrome_extension_bypass() {
     assert_eq!(sanitize_bookmark_title("(note) Keep me"), "(note) Keep me");
 
     // chrome-extension:// and standard schemes must never trigger external app prompt.
-    assert!(!is_external_protocol_url("chrome-extension://abcdefghijklmnopabcdefghijklmnop/popup.html"));
+    assert!(!is_external_protocol_url(
+        "chrome-extension://abcdefghijklmnopabcdefghijklmnop/popup.html"
+    ));
     assert!(!is_external_protocol_url("https://example.com"));
     assert!(!is_external_protocol_url("browser://extensions"));
     // Real external OS schemes still prompt.
@@ -717,11 +791,17 @@ fn search_bang_parsing_and_fallback() {
 
     assert_eq!(
         parse_search_bang("@g rust egui"),
-        Some(("Google", "https://www.google.com/search?q=rust+egui".to_owned()))
+        Some((
+            "Google",
+            "https://www.google.com/search?q=rust+egui".to_owned()
+        ))
     );
     assert_eq!(
         parse_search_bang("@yt rust"),
-        Some(("YouTube", "https://www.youtube.com/results?search_query=rust".to_owned()))
+        Some((
+            "YouTube",
+            "https://www.youtube.com/results?search_query=rust".to_owned()
+        ))
     );
     assert_eq!(
         parse_search_bang("@gh shizu"),
@@ -743,7 +823,9 @@ fn tab_duplicate_close_right_and_close_others_invariants() {
     let ws = state.active_workspace_id();
     let t1 = state.open_tab(ws, "One", "https://one.test", true).unwrap();
     let t2 = state.open_tab(ws, "Two", "https://two.test", true).unwrap();
-    let t3 = state.open_tab(ws, "Three", "https://three.test", true).unwrap();
+    let t3 = state
+        .open_tab(ws, "Three", "https://three.test", true)
+        .unwrap();
     let dup = state.duplicate_tab(t2).unwrap();
     assert_ne!(dup, t2);
 
@@ -772,10 +854,22 @@ fn tab_duplicate_close_right_and_close_others_invariants() {
 fn always_show_full_urls_formatting() {
     use crate::ui::url_bar::{format_display_url, omnibox_display_text};
 
-    assert_eq!(format_display_url("https://www.instagram.com/"), "instagram.com");
-    assert_eq!(format_display_url("http://www.example.com/a/b?q=1"), "example.com");
-    assert_eq!(format_display_url("https://github.com/user/repo"), "github.com");
-    assert_eq!(format_display_url("browser://settings"), "browser://settings");
+    assert_eq!(
+        format_display_url("https://www.instagram.com/"),
+        "instagram.com"
+    );
+    assert_eq!(
+        format_display_url("http://www.example.com/a/b?q=1"),
+        "example.com"
+    );
+    assert_eq!(
+        format_display_url("https://github.com/user/repo"),
+        "github.com"
+    );
+    assert_eq!(
+        format_display_url("browser://settings"),
+        "browser://settings"
+    );
 
     // Unfocused with always_show_full_urls=false -> shortened
     assert_eq!(
@@ -879,7 +973,10 @@ fn shifted_top_row_digits_map_to_vk_digits_not_nav_keys() {
     ];
     for (ch, expected_vk) in cases {
         let vk = winit_key_to_vk(&Key::Character(ch.into()));
-        assert_eq!(vk, expected_vk, "shifted digit `{ch}` mapped to wrong VK {vk:#x}");
+        assert_eq!(
+            vk, expected_vk,
+            "shifted digit `{ch}` mapped to wrong VK {vk:#x}"
+        );
     }
 }
 
@@ -890,20 +987,23 @@ fn physical_key_maps_to_linux_x11_keycode_evdev_plus_8() {
     use egui_winit::winit::keyboard::{KeyCode, PhysicalKey};
 
     let cases = [
-        (KeyCode::KeyW, 25),       // evdev 17 + 8
-        (KeyCode::KeyA, 38),       // evdev 30 + 8
-        (KeyCode::KeyS, 39),       // evdev 31 + 8
-        (KeyCode::KeyD, 40),       // evdev 32 + 8
-        (KeyCode::Space, 65),      // evdev 57 + 8
-        (KeyCode::ShiftLeft, 50),  // evdev 42 + 8
-        (KeyCode::Escape, 9),      // evdev 1 + 8
-        (KeyCode::ArrowUp, 111),   // evdev 103 + 8
-        (KeyCode::Digit1, 10),     // evdev 2 + 8
-        (KeyCode::Digit0, 19),     // evdev 11 + 8
+        (KeyCode::KeyW, 25),      // evdev 17 + 8
+        (KeyCode::KeyA, 38),      // evdev 30 + 8
+        (KeyCode::KeyS, 39),      // evdev 31 + 8
+        (KeyCode::KeyD, 40),      // evdev 32 + 8
+        (KeyCode::Space, 65),     // evdev 57 + 8
+        (KeyCode::ShiftLeft, 50), // evdev 42 + 8
+        (KeyCode::Escape, 9),     // evdev 1 + 8
+        (KeyCode::ArrowUp, 111),  // evdev 103 + 8
+        (KeyCode::Digit1, 10),    // evdev 2 + 8
+        (KeyCode::Digit0, 19),    // evdev 11 + 8
     ];
     for (code, expected_x11) in cases {
         let got = winit_physical_key_to_x11_keycode(&PhysicalKey::Code(code));
-        assert_eq!(got, expected_x11, "{code:?} mapped to wrong X11 keycode {got}");
+        assert_eq!(
+            got, expected_x11,
+            "{code:?} mapped to wrong X11 keycode {got}"
+        );
     }
 }
 
@@ -911,8 +1011,7 @@ fn physical_key_maps_to_linux_x11_keycode_evdev_plus_8() {
 #[test]
 fn standalone_modifier_keys_set_vk_eventflags_and_suppress_char() {
     use crate::cef_host::{
-        cef_key_modifiers, is_pure_modifier_key, winit_key_to_vk,
-        winit_physical_key_to_x11_keycode,
+        cef_key_modifiers, is_pure_modifier_key, winit_key_to_vk, winit_physical_key_to_x11_keycode,
     };
     use egui_winit::winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 
@@ -921,8 +1020,14 @@ fn standalone_modifier_keys_set_vk_eventflags_and_suppress_char() {
     assert_eq!(winit_key_to_vk(&Key::Named(NamedKey::Alt)), 0x12);
     assert_eq!(winit_key_to_vk(&Key::Named(NamedKey::Super)), 0x5B);
 
-    assert_eq!(winit_physical_key_to_x11_keycode(&PhysicalKey::Code(KeyCode::ShiftLeft)), 50);
-    assert_eq!(winit_physical_key_to_x11_keycode(&PhysicalKey::Code(KeyCode::ShiftRight)), 62);
+    assert_eq!(
+        winit_physical_key_to_x11_keycode(&PhysicalKey::Code(KeyCode::ShiftLeft)),
+        50
+    );
+    assert_eq!(
+        winit_physical_key_to_x11_keycode(&PhysicalKey::Code(KeyCode::ShiftRight)),
+        62
+    );
 
     // ShiftLeft keydown immediately sets EVENTFLAG_SHIFT_DOWN (2) | EVENTFLAG_IS_LEFT (1024).
     let sl_down = cef_key_modifiers(
@@ -997,7 +1102,10 @@ fn mouse_move_coalescer_and_pointer_lock_cursor_suppression() {
     assert_eq!(c.take_locked_delta(), Some((4.0, 3.0)));
     assert_eq!(c.take_locked_delta(), None);
 
-    assert_eq!(effective_cursor_icon(true, CursorIcon::Default), CursorIcon::None);
+    assert_eq!(
+        effective_cursor_icon(true, CursorIcon::Default),
+        CursorIcon::None
+    );
     assert_eq!(
         effective_cursor_icon(true, CursorIcon::PointingHand),
         CursorIcon::None
@@ -1013,11 +1121,15 @@ fn omnibox_dropdown_stays_closed_on_new_tab_focus() {
     use crate::autocomplete::should_open_omnibox_dropdown;
 
     // Programmatic focus on a new tab: closed.
-    assert!(!should_open_omnibox_dropdown(true, false, false, false, false));
+    assert!(!should_open_omnibox_dropdown(
+        true, false, false, false, false
+    ));
     // Typing a non-empty query opens it.
     assert!(should_open_omnibox_dropdown(true, false, true, true, false));
     // Explicit click opens it even when empty.
-    assert!(should_open_omnibox_dropdown(true, true, false, false, false));
+    assert!(should_open_omnibox_dropdown(
+        true, true, false, false, false
+    ));
     // Disabled autocomplete never opens it.
     assert!(!should_open_omnibox_dropdown(false, true, true, true, true));
 }
@@ -1039,10 +1151,14 @@ fn swipe_nav_threshold_cooldown_and_vertical_sidebar_label() {
     // Cooldown suppresses immediate second trigger.
     assert_eq!(sw.feed(-250, 0, t0 + Duration::from_millis(100)), None);
     // After cooldown, negative swipe triggers Forward.
-    assert_eq!(sw.feed(-200, 0, t0 + Duration::from_millis(600)), Some(false));
+    assert_eq!(
+        sw.feed(-200, 0, t0 + Duration::from_millis(600)),
+        Some(false)
+    );
 
     assert_eq!(TabLayout::VerticalSidebar.label(), "Vertical Sidebar");
-    let back: TabLayout = serde_json::from_str("\"VerticalSidebar\"").expect("backcompat deserialize");
+    let back: TabLayout =
+        serde_json::from_str("\"VerticalSidebar\"").expect("backcompat deserialize");
     assert_eq!(back, TabLayout::VerticalSidebar);
 }
 
@@ -1073,6 +1189,7 @@ fn private_tabs_excluded_from_history_and_session_snapshot() {
             ],
             active_tab_index: Some(1),
             exempt_from_discard: false,
+            tab_groups: Vec::new(),
         }],
         active_workspace_index: 0,
         essentials: Vec::new(),
@@ -1108,8 +1225,14 @@ fn incognito_flag_swallowed_shortcut_and_external_monitor_popup_bounds() {
         (360, 400),
         1.0,
     );
-    assert!(x >= 1928 && x + w <= 3832, "popup x={x} w={w} escaped external monitor");
-    assert!(y >= 8 && y + h <= 1072, "popup y={y} h={h} escaped external monitor");
+    assert!(
+        x >= 1928 && x + w <= 3832,
+        "popup x={x} w={w} escaped external monitor"
+    );
+    assert!(
+        y >= 8 && y + h <= 1072,
+        "popup y={y} h={h} escaped external monitor"
+    );
 }
 
 #[cfg(feature = "cef")]
@@ -1119,10 +1242,18 @@ fn incognito_gets_unique_temp_cache_path_distinct_from_profile_dir() {
 
     let normal_dir = crate::storage::cef_profile_dir();
     let (incog_dir, cleanup) = cef_cache_dir_for_launch(true, None, 424242);
-    assert!(cleanup, "incognito temp cache dir must be marked for cleanup");
-    assert_ne!(incog_dir, normal_dir, "incognito must not share profile root_cache_path");
     assert!(
-        incog_dir.to_string_lossy().contains("shizu-incognito-424242"),
+        cleanup,
+        "incognito temp cache dir must be marked for cleanup"
+    );
+    assert_ne!(
+        incog_dir, normal_dir,
+        "incognito must not share profile root_cache_path"
+    );
+    assert!(
+        incog_dir
+            .to_string_lossy()
+            .contains("shizu-incognito-424242"),
         "expected pid-scoped temp cache dir, got {}",
         incog_dir.display()
     );
@@ -1166,6 +1297,307 @@ fn secondary_window_skips_session_and_incognito_uses_private_new_tab_label() {
     assert_eq!(default_new_tab_title(true), "New Private Tab");
 }
 
+#[test]
+fn ui_scale_clamping_and_round_trip() {
+    use crate::config::{clamp_ui_scale, UiConfig};
+
+    assert!((clamp_ui_scale(0.1) - 0.75).abs() < f32::EPSILON);
+    assert!((clamp_ui_scale(3.5) - 2.0).abs() < f32::EPSILON);
+    assert!((clamp_ui_scale(f32::NAN) - 1.0).abs() < f32::EPSILON);
+    assert!((clamp_ui_scale(1.25) - 1.25).abs() < f32::EPSILON);
+
+    let cfg = UiConfig {
+        ui_scale: 1.5,
+        ..UiConfig::default()
+    };
+    let json = serde_json::to_string(&cfg).expect("serialize UiConfig");
+    let decoded: UiConfig = serde_json::from_str(&json).expect("deserialize UiConfig");
+    assert!((decoded.ui_scale - 1.5).abs() < f32::EPSILON);
+    assert!(decoded.parallel_downloads);
+}
+
+#[test]
+fn tab_group_collapse_assign_remove_and_session_round_trip() {
+    use crate::session::{
+        assign_tab_to_group, remove_tab_from_groups, restore_groups_from_snapshot,
+        restore_state_from_snapshot, snapshot_from_state_with_groups, toggle_group_collapsed,
+    };
+    use crate::ui::TabGroup;
+    use core::BrowserState;
+
+    let mut state = BrowserState::new("Work");
+    let ws = state.active_workspace_id();
+    let t1 = state
+        .open_tab(ws, "Docs", "https://example.com/1", true)
+        .unwrap();
+    let t2 = state
+        .open_tab(ws, "API", "https://example.com/2", false)
+        .unwrap();
+    let t3 = state
+        .open_tab(ws, "Notes", "https://example.com/3", false)
+        .unwrap();
+
+    let mut groups = vec![TabGroup {
+        id: 1,
+        name: "Research".to_owned(),
+        color: [0x8C, 0xC4, 0xFF],
+        collapsed: false,
+        tab_ids: vec![t1],
+    }];
+
+    assign_tab_to_group(&mut groups, t2, 1);
+    assert_eq!(groups[0].tab_ids, vec![t1, t2]);
+
+    toggle_group_collapsed(&mut groups, 1);
+    assert!(groups[0].collapsed);
+
+    let snap = snapshot_from_state_with_groups(&state, true, true, &groups);
+    assert_eq!(snap.workspaces[0].tab_groups.len(), 1);
+    assert_eq!(snap.workspaces[0].tab_groups[0].tab_indices, vec![0, 1]);
+
+    let restored_state = restore_state_from_snapshot(snap.clone());
+    let (restored_groups, next_id) = restore_groups_from_snapshot(&restored_state, &snap);
+    assert_eq!(next_id, 1);
+    assert_eq!(restored_groups.len(), 1);
+    assert_eq!(restored_groups[0].name, "Research");
+    assert!(restored_groups[0].collapsed);
+    assert_eq!(restored_groups[0].tab_ids.len(), 2);
+
+    // Assigning t3 then removing t1 & t2 keeps group intact until last tab is removed.
+    assign_tab_to_group(&mut groups, t3, 1);
+    remove_tab_from_groups(&mut groups, t1);
+    remove_tab_from_groups(&mut groups, t2);
+    assert_eq!(groups[0].tab_ids, vec![t3]);
+    remove_tab_from_groups(&mut groups, t3);
+    assert!(groups.is_empty());
+}
+
+#[test]
+fn parallel_download_byte_range_partitioning_math() {
+    use crate::downloads::{can_parallel_download, partition_byte_ranges, MIN_PARALLEL_BYTES};
+
+    assert!(!can_parallel_download(
+        MIN_PARALLEL_BYTES - 1,
+        Some("bytes")
+    ));
+    assert!(!can_parallel_download(MIN_PARALLEL_BYTES, Some("none")));
+    assert!(!can_parallel_download(MIN_PARALLEL_BYTES, None));
+    assert!(can_parallel_download(MIN_PARALLEL_BYTES, Some("bytes")));
+    assert!(can_parallel_download(MIN_PARALLEL_BYTES, Some("Bytes")));
+
+    let ranges = partition_byte_ranges(10, 4);
+    assert_eq!(ranges, vec![(0, 2), (3, 5), (6, 7), (8, 9)]);
+
+    let exact = partition_byte_ranges(16 * 1024 * 1024, 4);
+    assert_eq!(exact.len(), 4);
+    assert_eq!(exact.first().unwrap().0, 0);
+    assert_eq!(exact.last().unwrap().1, 16 * 1024 * 1024 - 1);
+    for pair in exact.windows(2) {
+        assert_eq!(pair[0].1 + 1, pair[1].0);
+    }
+
+    assert!(partition_byte_ranges(0, 4).is_empty());
+    assert!(partition_byte_ranges(100, 0).is_empty());
+}
+
+#[test]
+fn proxy_and_tor_cli_flag_formatting() {
+    use crate::config::{format_proxy_cli_args, ProxyMode, TOR_PROXY_ADDR};
+
+    assert!(format_proxy_cli_args(ProxyMode::System, "").is_empty());
+
+    let tor = format_proxy_cli_args(ProxyMode::Tor, "");
+    assert_eq!(
+        tor,
+        vec![
+            ("proxy-server".to_owned(), TOR_PROXY_ADDR.to_owned()),
+            (
+                "host-resolver-rules".to_owned(),
+                "MAP * ~NOTFOUND , EXCLUDE 127.0.0.1".to_owned()
+            ),
+        ]
+    );
+
+    let custom_socks = format_proxy_cli_args(ProxyMode::Custom, "127.0.0.1:1080");
+    assert_eq!(custom_socks.len(), 2);
+    assert_eq!(custom_socks[0].1, "socks5://127.0.0.1:1080");
+
+    let custom_http = format_proxy_cli_args(ProxyMode::Custom, "http://127.0.0.1:8080");
+    assert_eq!(
+        custom_http,
+        vec![(
+            "proxy-server".to_owned(),
+            "http://127.0.0.1:8080".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn dropped_text_translate_search_by_image_split_and_layout_helpers() {
+    use crate::config::{SearchEngine, TabLayout};
+    use crate::session::{
+        build_search_by_image_url, build_translate_url, clamp_split_ratio,
+        classify_dropped_text_url, next_tab_layout, split_drop_zone, SplitDropSide,
+    };
+
+    assert_eq!(
+        classify_dropped_text_url("   ", SearchEngine::DuckDuckGo),
+        None
+    );
+    assert_eq!(
+        classify_dropped_text_url("example.org", SearchEngine::DuckDuckGo).as_deref(),
+        Some("https://example.org")
+    );
+    assert!(
+        classify_dropped_text_url("rust async tutorial", SearchEngine::DuckDuckGo)
+            .unwrap()
+            .contains("rust+async+tutorial")
+    );
+
+    let tr_sel = build_translate_url("bonjour monde", "https://example.com").unwrap();
+    assert!(tr_sel.contains("text=bonjour+monde"));
+    let tr_page = build_translate_url("", "https://example.com/fr").unwrap();
+    assert!(tr_page.contains("u=https%3A%2F%2Fexample.com%2Ffr"));
+    assert_eq!(build_translate_url("", "browser://settings"), None);
+
+    let img = build_search_by_image_url("https://example.com/pic.png?a=1").unwrap();
+    assert_eq!(
+        img,
+        "https://lens.google.com/uploadbyurl?url=https%3A%2F%2Fexample.com%2Fpic.png%3Fa%3D1"
+    );
+    assert_eq!(build_search_by_image_url("data:image/png;base64,abc"), None);
+
+    assert_eq!(
+        split_drop_zone(0.0, 0.0, 1000.0, 800.0, 100.0, 400.0),
+        Some(SplitDropSide::Left)
+    );
+    assert_eq!(
+        split_drop_zone(0.0, 0.0, 1000.0, 800.0, 900.0, 400.0),
+        Some(SplitDropSide::Right)
+    );
+    assert_eq!(split_drop_zone(0.0, 0.0, 1000.0, 800.0, 500.0, 400.0), None);
+    assert!((clamp_split_ratio(0.05) - 0.25).abs() < f32::EPSILON);
+    assert!((clamp_split_ratio(0.95) - 0.75).abs() < f32::EPSILON);
+
+    assert_eq!(
+        next_tab_layout(TabLayout::TopbarWithVerticalTabs),
+        TabLayout::HorizontalTopBar
+    );
+    assert_eq!(
+        next_tab_layout(TabLayout::HorizontalTopBar),
+        TabLayout::VerticalSidebar
+    );
+    assert_eq!(
+        next_tab_layout(TabLayout::VerticalSidebar),
+        TabLayout::TopbarWithVerticalTabs
+    );
+
+    let qr = crate::ui::qr_popover::encode_qr_l(b"https://example.com").expect("qr v1/v2");
+    assert!(qr.size == 21 || qr.size == 25);
+    assert!(qr.get(0, 0) && qr.get(6, 0) && qr.get(0, 6));
+    assert!(crate::ui::qr_popover::encode_qr_l(&vec![b'a'; 200]).is_none());
+}
+
+#[test]
+fn load_error_classification_translate_parsing_and_reorder_math() {
+    use crate::session::{
+        classify_load_error_code, reorder_index, should_launch_invaders_on_key, PageErrorKind,
+    };
+    use crate::translate::{chunk_texts_for_translation, parse_translate_single_json};
+
+    assert_eq!(classify_load_error_code("ERR_ABORTED"), None);
+    assert_eq!(
+        classify_load_error_code("ERR_INTERNET_DISCONNECTED"),
+        Some(PageErrorKind::NoInternet)
+    );
+    assert_eq!(
+        classify_load_error_code("ERR_NAME_NOT_RESOLVED"),
+        Some(PageErrorKind::NotFound)
+    );
+    assert_eq!(
+        classify_load_error_code("ERR_CONNECTION_REFUSED"),
+        Some(PageErrorKind::NotFound)
+    );
+
+    assert!(should_launch_invaders_on_key(true, false, true));
+    assert!(!should_launch_invaders_on_key(true, true, true));
+    assert!(!should_launch_invaders_on_key(false, false, true));
+    assert!(!should_launch_invaders_on_key(true, false, false));
+
+    let sample =
+        r#"[[["Hello world","Bonjour le monde",null,null,1],["!","!",null,null,1]],null,"fr"]"#;
+    let (translated, detected) = parse_translate_single_json(sample).expect("parse translate");
+    assert_eq!(translated, "Hello world!");
+    assert_eq!(detected.as_deref(), Some("fr"));
+
+    let texts = vec!["aaaa".to_owned(), "bbbb".to_owned(), "cc".to_owned()];
+    assert_eq!(
+        chunk_texts_for_translation(&texts, 6),
+        vec![vec![0], vec![1, 2]]
+    );
+
+    assert_eq!(reorder_index(4, 0, 2), Some(2));
+    assert_eq!(reorder_index(4, 1, 1), None);
+    assert_eq!(reorder_index(0, 0, 0), None);
+}
+
+#[test]
+fn split_pane_rects_and_translate_console_bridge_parsing() {
+    use crate::session::compute_split_pane_rects;
+    use crate::translate::{build_apply_batch_js, parse_dom_extract_message};
+
+    let (l, d, r) = compute_split_pane_rects(0.0, 0.0, 1000.0, 600.0, 0.4, 4.0);
+    assert!((l[2] - 398.0).abs() < 0.01);
+    assert!((d[0] - 398.0).abs() < 0.01 && (d[2] - 402.0).abs() < 0.01);
+    assert!((r[0] - 402.0).abs() < 0.01 && (r[2] - 1000.0).abs() < 0.01);
+    assert!(l[2] <= d[0] && d[2] <= r[0]);
+
+    let extracted = parse_dom_extract_message(r#"__SHIZU_TR__:["Bonjour","Monde"]"#)
+        .expect("valid __SHIZU_TR__ payload");
+    assert_eq!(extracted, vec!["Bonjour".to_owned(), "Monde".to_owned()]);
+    assert_eq!(parse_dom_extract_message("unrelated log message"), None);
+    assert_eq!(parse_dom_extract_message("__SHIZU_TR__:not-json"), None);
+
+    let js = build_apply_batch_js(2, &["Hello".to_owned(), "World".to_owned()]);
+    assert!(js.contains("var k=2+i"));
+    assert!(js.contains("Hello"));
+}
+
+#[test]
+fn split_input_routing_error_search_url_and_invaders_wave_reset() {
+    use crate::config::SearchEngine;
+    use crate::session::{build_error_search_url, route_split_pointer, SplitPane};
+    use crate::ui::invaders::InvadersGame;
+
+    // 1. Split pane coordinate translation & focus switching
+    let (p_left, lx, ly) = route_split_pointer(100.0, 50.0, 1100.0, 0.5, 300.0, 200.0);
+    assert_eq!(p_left, SplitPane::Primary);
+    assert_eq!((lx, ly), (200, 150));
+
+    let (p_right, rx, ry) = route_split_pointer(100.0, 50.0, 1100.0, 0.5, 750.0, 250.0);
+    assert_eq!(p_right, SplitPane::Secondary);
+    assert_eq!((rx, ry), (150, 200));
+
+    // 2. Search for "<query>" always produces a real search-engine URL (not raw broken host)
+    let search_url =
+        build_error_search_url("https://nonexistent.invalid/", SearchEngine::DuckDuckGo);
+    assert!(search_url.starts_with("https://duckduckgo.com/"));
+    assert!(search_url.contains("nonexistent.invalid"));
+    assert_ne!(search_url, "https://nonexistent.invalid");
+
+    // 3. Invaders wave reset leaves swarm at top spawn row with zero instant descent even on huge dt spike
+    let mut game = InvadersGame::default();
+    let initial_y = game.max_alien_y();
+    assert!(initial_y < 0.45);
+    game.tick_headless(5.0);
+    assert!(
+        (game.max_alien_y() - initial_y).abs() < 0.001,
+        "swarm must not drop onto player on spawn frame or huge dt spike"
+    );
+    game.spawn_wave();
+    assert!((game.max_alien_y() - initial_y).abs() < 0.001);
+}
+
 #[cfg(feature = "cef")]
 #[test]
 fn dirty_rect_coalescing_merges_and_collapses_over_60_percent() {
@@ -1182,8 +1614,18 @@ fn dirty_rect_coalescing_merges_and_collapses_over_60_percent() {
 
     // Small set (<=6 rects) under 60% preserved as-is.
     let small = [
-        DirtyRect { x: 0, y: 0, width: 50, height: 50 },
-        DirtyRect { x: 100, y: 100, width: 50, height: 50 },
+        DirtyRect {
+            x: 0,
+            y: 0,
+            width: 50,
+            height: 50,
+        },
+        DirtyRect {
+            x: 100,
+            y: 100,
+            width: 50,
+            height: 50,
+        },
     ];
     assert_eq!(coalesce_dirty_rects(&small, 1000, 1000).len(), 2);
 
@@ -1272,7 +1714,9 @@ fn autocomplete_rejects_mid_word_noise_and_caps_history_at_two() {
         "mid-word substring should be rejected"
     );
     assert!(
-        !local.iter().any(|s| s.title.contains("Challenge") || s.title.contains("Sign in")),
+        !local
+            .iter()
+            .any(|s| s.title.contains("Challenge") || s.title.contains("Sign in")),
         "auth/challenge noise should be filtered out"
     );
     let hist_count = local
@@ -1335,6 +1779,7 @@ fn session_crash_detection_and_ctrl_shift_t_restore_semantics() {
             ],
             active_tab_index: Some(1),
             exempt_from_discard: false,
+            tab_groups: Vec::new(),
         }],
         active_workspace_index: 0,
         essentials: Vec::new(),
@@ -1354,37 +1799,68 @@ fn session_crash_detection_and_ctrl_shift_t_restore_semantics() {
     // 2. Same-run closed tabs take priority over last_closed_session.
     let mut state = clean_initial_state();
     let ws = state.active_workspace_id();
-    let mut recently_closed = vec![(ws, "SameRun".to_owned(), "https://samerun.example".to_owned())];
+    let mut recently_closed = vec![(
+        ws,
+        "SameRun".to_owned(),
+        "https://samerun.example".to_owned(),
+    )];
     let mut last_closed = Some(make_snap(true));
 
-    assert!(reopen_closed_tab_or_session(&mut state, &mut recently_closed, &mut last_closed));
+    assert!(reopen_closed_tab_or_session(
+        &mut state,
+        &mut recently_closed,
+        &mut last_closed
+    ));
     assert_eq!(
-        state.active_tab_id().and_then(|id| state.tab(id)).map(|t| t.url.as_str()),
+        state
+            .active_tab_id()
+            .and_then(|id| state.tab(id))
+            .map(|t| t.url.as_str()),
         Some("https://samerun.example")
     );
-    assert!(last_closed.is_some(), "last_closed_session must stay intact until stack is empty");
+    assert!(
+        last_closed.is_some(),
+        "last_closed_session must stay intact until stack is empty"
+    );
 
     // 3. Once same-run stack is empty, Ctrl+Shift+T restores last_closed_session once and consumes it.
     let mut fresh = clean_initial_state();
     let mut empty_stack = Vec::new();
     let mut prev = Some(make_snap(true));
 
-    assert!(reopen_closed_tab_or_session(&mut fresh, &mut empty_stack, &mut prev));
-    assert!(prev.is_none(), "last_closed_session must be consumed after restore");
+    assert!(reopen_closed_tab_or_session(
+        &mut fresh,
+        &mut empty_stack,
+        &mut prev
+    ));
+    assert!(
+        prev.is_none(),
+        "last_closed_session must be consumed after restore"
+    );
     let urls: Vec<&str> = fresh
         .active_workspace()
         .tab_ids
         .iter()
         .filter_map(|&id| fresh.tab(id).map(|t| t.url.as_str()))
         .collect();
-    assert_eq!(urls, vec!["https://example.com", "https://docs.example.com"]);
     assert_eq!(
-        fresh.active_tab_id().and_then(|id| fresh.tab(id)).map(|t| t.url.as_str()),
+        urls,
+        vec!["https://example.com", "https://docs.example.com"]
+    );
+    assert_eq!(
+        fresh
+            .active_tab_id()
+            .and_then(|id| fresh.tab(id))
+            .map(|t| t.url.as_str()),
         Some("https://docs.example.com")
     );
 
     // Pressing Ctrl+Shift+T again does nothing (no duplicate tabs).
-    assert!(!reopen_closed_tab_or_session(&mut fresh, &mut empty_stack, &mut prev));
+    assert!(!reopen_closed_tab_or_session(
+        &mut fresh,
+        &mut empty_stack,
+        &mut prev
+    ));
     assert_eq!(fresh.tabs().count(), 2);
 
     // 4. Snapshot helper sets clean_exit flag accurately.
@@ -1399,7 +1875,8 @@ fn bookmark_folder_json_backcompat_and_normalization() {
     use crate::storage::{folder_display_name, normalize_folder_path, Bookmark};
 
     // Existing flat bookmarks.json without "folder" field must deserialize cleanly.
-    let legacy = r#"[{"title":"Docs","url":"https://docs.rs","pinned_to_bar":true,"icon_only":false}]"#;
+    let legacy =
+        r#"[{"title":"Docs","url":"https://docs.rs","pinned_to_bar":true,"icon_only":false}]"#;
     let parsed: Vec<Bookmark> = serde_json::from_str(legacy).expect("legacy bookmarks parse");
     assert_eq!(parsed.len(), 1);
     assert_eq!(parsed[0].folder, None);
@@ -1479,8 +1956,12 @@ fn per_site_shields_serde_overrides_and_forget_on_close() {
     // Forget-on-close triggers only when no remaining open tab matches that host.
     let mut state = BrowserState::new("Work");
     let ws = state.active_workspace_id();
-    let t1 = state.open_tab(ws, "A", "https://example.com/1", true).unwrap();
-    let t2 = state.open_tab(ws, "B", "https://example.com/2", false).unwrap();
+    let t1 = state
+        .open_tab(ws, "A", "https://example.com/1", true)
+        .unwrap();
+    let t2 = state
+        .open_tab(ws, "B", "https://example.com/2", false)
+        .unwrap();
     assert!(!should_forget_host_on_close(&state, "example.com", true));
     state.close_tab(t1);
     assert!(!should_forget_host_on_close(&state, "example.com", true));
@@ -1517,7 +1998,11 @@ fn bookmark_reorder_and_folder_move_preserve_order() {
         .collect();
     assert_eq!(
         root_urls,
-        vec!["https://b.example", "https://c.example", "https://a.example"]
+        vec![
+            "https://b.example",
+            "https://c.example",
+            "https://a.example"
+        ]
     );
     // Folder item remains untouched in its folder.
     assert!(list
@@ -1529,14 +2014,18 @@ fn bookmark_reorder_and_folder_move_preserve_order() {
         b.folder = Some("Work".to_owned());
     }
     assert_eq!(
-        list.iter().filter(|b| b.folder.as_deref() == Some("Work")).count(),
+        list.iter()
+            .filter(|b| b.folder.as_deref() == Some("Work"))
+            .count(),
         2
     );
     if let Some(b) = list.iter_mut().find(|b| b.url == "https://b.example") {
         b.folder = None;
     }
     assert_eq!(
-        list.iter().filter(|b| b.folder.as_deref() == Some("Work")).count(),
+        list.iter()
+            .filter(|b| b.folder.as_deref() == Some("Work"))
+            .count(),
         1
     );
 
@@ -1557,7 +2046,9 @@ fn bookmark_reorder_and_folder_move_preserve_order() {
         ]
     );
     assert_eq!(
-        list.iter().filter(|b| b.folder.as_deref() == Some("Work")).count(),
+        list.iter()
+            .filter(|b| b.folder.as_deref() == Some("Work"))
+            .count(),
         0
     );
 }

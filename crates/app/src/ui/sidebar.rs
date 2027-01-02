@@ -53,17 +53,18 @@ pub fn show_sidebar(
     } else {
         (config.sidebar_width_px as f32).clamp(min_exp_w, 420.0)
     };
-    let is_resizing = ui.ctx().data(|d| d.get_temp::<bool>(Id::unique("sidebar_drag_resizing")).unwrap_or(false));
+    let is_resizing = ui.ctx().data(|d| {
+        d.get_temp::<bool>(Id::unique("sidebar_drag_resizing"))
+            .unwrap_or(false)
+    });
     let width = if is_resizing {
         target_width
     } else {
-        ui.ctx().animate_value_with_time(
-            Id::unique("sidebar_width_anim"),
-            target_width,
-            0.22,
-        )
+        ui.ctx()
+            .animate_value_with_time(Id::unique("sidebar_width_anim"), target_width, 0.22)
     };
-    let is_collapsed_visual = width < (metrics.sidebar_collapsed_width + SIDEBAR_EXPANDED_WIDTH) * 0.5;
+    let is_collapsed_visual =
+        width < (metrics.sidebar_collapsed_width + SIDEBAR_EXPANDED_WIDTH) * 0.5;
 
     let frame = Frame::new()
         .fill(p.sidebar_bg)
@@ -146,17 +147,27 @@ pub fn show_sidebar(
         if h_resp.hovered() || h_resp.dragged() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
             let line_x = (r.right() + 4.0).round();
-            ui.ctx().layer_painter(egui::LayerId::new(Order::Foreground, Id::unique("vrail_resize_line"))).line_segment(
-                [pos2(line_x, r.top() + 12.0), pos2(line_x, r.bottom() - 12.0)],
-                Stroke::new(2.0, p.accent),
-            );
+            ui.ctx()
+                .layer_painter(egui::LayerId::new(
+                    Order::Foreground,
+                    Id::unique("vrail_resize_line"),
+                ))
+                .line_segment(
+                    [
+                        pos2(line_x, r.top() + 12.0),
+                        pos2(line_x, r.bottom() - 12.0),
+                    ],
+                    Stroke::new(2.0, p.accent),
+                );
         }
         if h_resp.dragged() {
             let delta_x = h_resp.drag_delta().x;
             if config.sidebar_collapsed {
                 if let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
                     if pos.x > r.right() + 44.0 {
-                        ui.ctx().data_mut(|d| d.insert_temp(Id::unique("sidebar_drag_resizing"), false));
+                        ui.ctx().data_mut(|d| {
+                            d.insert_temp(Id::unique("sidebar_drag_resizing"), false)
+                        });
                         actions.push(UiAction::ToggleSidebar);
                     }
                 }
@@ -164,17 +175,21 @@ pub fn show_sidebar(
                 let raw_w = target_width + delta_x;
                 if let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
                     if pos.x < r.left() + 150.0 {
-                        ui.ctx().data_mut(|d| d.insert_temp(Id::unique("sidebar_drag_resizing"), false));
+                        ui.ctx().data_mut(|d| {
+                            d.insert_temp(Id::unique("sidebar_drag_resizing"), false)
+                        });
                         actions.push(UiAction::ToggleSidebar);
                     } else {
-                        ui.ctx().data_mut(|d| d.insert_temp(Id::unique("sidebar_drag_resizing"), true));
+                        ui.ctx()
+                            .data_mut(|d| d.insert_temp(Id::unique("sidebar_drag_resizing"), true));
                         let next_w = raw_w.clamp(160.0, 420.0).round() as u16;
                         actions.push(UiAction::SetSidebarWidth(next_w));
                     }
                 }
             }
         } else if h_resp.drag_stopped() {
-            ui.ctx().data_mut(|d| d.insert_temp(Id::unique("sidebar_drag_resizing"), false));
+            ui.ctx()
+                .data_mut(|d| d.insert_temp(Id::unique("sidebar_drag_resizing"), false));
             if !config.sidebar_collapsed {
                 actions.push(UiAction::SetSidebarWidth(target_width.round() as u16));
             }
@@ -199,8 +214,12 @@ pub fn show_bookmarks_side_panel(
     actions: &mut Vec<UiAction>,
 ) {
     let open_id = Id::unique("bookmarks_side_panel_open");
-    let open = ui.ctx().data(|d| d.get_temp::<bool>(open_id).unwrap_or(false));
-    let t = ui.ctx().animate_bool_with_time(Id::unique("bookmarks_panel_anim"), open, 0.16);
+    let open = ui
+        .ctx()
+        .data(|d| d.get_temp::<bool>(open_id).unwrap_or(false));
+    let t = ui
+        .ctx()
+        .animate_bool_with_time(Id::unique("bookmarks_panel_anim"), open, 0.16);
     if t <= 0.01 {
         return;
     }
@@ -209,7 +228,9 @@ pub fn show_bookmarks_side_panel(
     let p = Palette::for_ctx(ui.ctx(), config);
 
     let filter_id = Id::unique("bookmarks_panel_filter");
-    let mut filter = ui.ctx().data(|d| d.get_temp::<String>(filter_id).unwrap_or_default());
+    let mut filter = ui
+        .ctx()
+        .data(|d| d.get_temp::<String>(filter_id).unwrap_or_default());
 
     egui::Panel::left(Id::unique("bookmarks_side_drawer"))
         .resizable(false)
@@ -247,7 +268,11 @@ pub fn show_bookmarks_side_panel(
                         xr.center(),
                         IconKind::Close,
                         13.0,
-                        if xresp.hovered() { p.text_primary } else { p.text_secondary },
+                        if xresp.hovered() {
+                            p.text_primary
+                        } else {
+                            p.text_secondary
+                        },
                     );
                     if xresp.clicked() {
                         ui.ctx().data_mut(|d| d.insert_temp(open_id, false));
@@ -259,7 +284,8 @@ pub fn show_bookmarks_side_panel(
                 .hint_text("Search bookmarks...")
                 .desired_width(f32::INFINITY);
             ui.add(search);
-            ui.ctx().data_mut(|d| d.insert_temp(filter_id, filter.clone()));
+            ui.ctx()
+                .data_mut(|d| d.insert_temp(filter_id, filter.clone()));
             ui.add_space(8.0);
 
             let q = filter.trim().to_ascii_lowercase();
@@ -330,18 +356,19 @@ pub fn show_bookmarks_side_panel(
                             pos2(row.right() - 12.0, row.center().y),
                             Vec2::splat(18.0),
                         );
-                        let dresp = ui.interact(
-                            dr,
-                            Id::unique(("bm_side_del", &bm.url)),
-                            Sense::click(),
-                        );
+                        let dresp =
+                            ui.interact(dr, Id::unique(("bm_side_del", &bm.url)), Sense::click());
                         if resp.hovered() || dresp.hovered() {
                             icons::paint_sized(
                                 ui.painter(),
                                 dr.center(),
                                 IconKind::Close,
                                 11.0,
-                                if dresp.hovered() { p.danger } else { p.text_secondary },
+                                if dresp.hovered() {
+                                    p.danger
+                                } else {
+                                    p.text_secondary
+                                },
                             );
                         }
                         if dresp.clicked() {
@@ -402,11 +429,8 @@ pub fn show_vertical_tab_rail(
     let width = if is_resizing {
         target_width
     } else {
-        ui.ctx().animate_value_with_time(
-            Id::unique("vrail_width_anim"),
-            target_width,
-            0.22,
-        )
+        ui.ctx()
+            .animate_value_with_time(Id::unique("vrail_width_anim"), target_width, 0.22)
     };
     let is_collapsed_visual = width < 100.0;
 
@@ -466,14 +490,21 @@ pub fn show_vertical_tab_rail(
                                         ui.add_space(3.0);
                                     }
                                 }
-                                if nav_icon_button(ui, &p, "vrail_new_c", "New Tab (Ctrl+T)", IconKind::Plus)
-                                    .clicked()
+                                if nav_icon_button(
+                                    ui,
+                                    &p,
+                                    "vrail_new_c",
+                                    "New Tab (Ctrl+T)",
+                                    IconKind::Plus,
+                                )
+                                .clicked()
                                 {
                                     actions.push(UiAction::NewTab);
                                 }
                             });
                     });
-                    if nav_icon_button(ui, &p, "vrail_cfg_c", "Settings", IconKind::Gear).clicked() {
+                    if nav_icon_button(ui, &p, "vrail_cfg_c", "Settings", IconKind::Gear).clicked()
+                    {
                         actions.push(UiAction::OpenInternal {
                             url: "browser://settings",
                             title: "Settings",
@@ -520,11 +551,11 @@ pub fn show_vertical_tab_rail(
             if state.workspaces().count() > 1 {
                 let ws_name = ws.name.as_str();
                 let pop_id = Id::unique("vrail_ws_menu_open");
-                let mut open = ui.ctx().data(|d| d.get_temp::<bool>(pop_id).unwrap_or(false));
-                let (h_rect, h_resp) = ui.allocate_exact_size(
-                    Vec2::new(ui.available_width(), 34.0),
-                    Sense::click(),
-                );
+                let mut open = ui
+                    .ctx()
+                    .data(|d| d.get_temp::<bool>(pop_id).unwrap_or(false));
+                let (h_rect, h_resp) =
+                    ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
                 let hov_t = ui.ctx().animate_bool_with_time(
                     Id::unique("vrail_ws_pill_hov"),
                     h_resp.hovered() || open,
@@ -543,24 +574,33 @@ pub fn show_vertical_tab_rail(
                     pos2((h_rect.left() + 14.0).round(), h_rect.center().y.round()),
                     IconKind::Folder,
                     14.5,
-                    if h_resp.hovered() || open { p.text_primary } else { p.text_secondary },
+                    if h_resp.hovered() || open {
+                        p.text_primary
+                    } else {
+                        p.text_secondary
+                    },
                 );
                 ui.painter().text(
                     pos2((h_rect.left() + 30.0).round(), h_rect.center().y.round()),
                     Align2::LEFT_CENTER,
                     ws_name,
                     FontId::proportional(12.5),
-                    if h_resp.hovered() || open { p.text_primary } else { p.text_secondary },
+                    if h_resp.hovered() || open {
+                        p.text_primary
+                    } else {
+                        p.text_secondary
+                    },
                 );
-                if h_resp.on_hover_text("Switch, create, or close workspace").clicked() {
+                if h_resp
+                    .on_hover_text("Switch, create, or close workspace")
+                    .clicked()
+                {
                     open = !open;
                     ui.ctx().data_mut(|d| d.insert_temp(pop_id, open));
                 }
-                let ws_fade = ui.ctx().animate_bool_with_time(
-                    Id::unique("vrail_ws_pop_fade"),
-                    open,
-                    0.12,
-                );
+                let ws_fade =
+                    ui.ctx()
+                        .animate_bool_with_time(Id::unique("vrail_ws_pop_fade"), open, 0.12);
                 if open || ws_fade > 0.01 {
                     let active_ws_id = state.active_workspace_id();
                     let ws_list: Vec<(WorkspaceId, String, usize)> = state
@@ -613,7 +653,11 @@ pub fn show_vertical_tab_rail(
                                             ui.painter().rect_filled(
                                                 rr,
                                                 CornerRadius::same(7),
-                                                if is_cur { p.surface_active } else { p.surface_hover },
+                                                if is_cur {
+                                                    p.surface_active
+                                                } else {
+                                                    p.surface_hover
+                                                },
                                             );
                                         }
                                         // Aligned active dot column
@@ -671,7 +715,11 @@ pub fn show_vertical_tab_rail(
                                                     p.text_discarded
                                                 },
                                             );
-                                            if xresp.clone().on_hover_text("Close workspace").clicked() {
+                                            if xresp
+                                                .clone()
+                                                .on_hover_text("Close workspace")
+                                                .clicked()
+                                            {
                                                 actions.push(UiAction::CloseWorkspace(id));
                                                 ui.ctx().data_mut(|d| d.insert_temp(pop_id, false));
                                                 continue;
@@ -731,7 +779,6 @@ pub fn show_vertical_tab_rail(
                         let groups_snap = anim.tab_groups.clone();
                         let mut grouped_ids = std::collections::HashSet::new();
                         let mut toggle_group_id: Option<u64> = None;
-                        let mut ungroup_id: Option<u64> = None;
                         for g in &groups_snap {
                             let gc = Color32::from_rgb(g.color[0], g.color[1], g.color[2]);
                             let pill_label = format!("{} ({})", g.name, g.tab_ids.len());
@@ -739,8 +786,8 @@ pub fn show_vertical_tab_rail(
                                 Vec2::new(ui.available_width(), 24.0),
                                 Sense::click(),
                             );
-                            let pill_w = (pill_label.len() as f32 * 7.0 + 20.0)
-                                .clamp(72.0, h_rect.width());
+                            let pill_w =
+                                (pill_label.len() as f32 * 7.0 + 20.0).clamp(72.0, h_rect.width());
                             let pill_rect = Rect::from_min_size(
                                 pos2(h_rect.left() + 2.0, h_rect.center().y - 10.0),
                                 Vec2::new(pill_w, 20.0),
@@ -755,17 +802,20 @@ pub fn show_vertical_tab_rail(
                                 Color32::from_rgb(0x18, 0x16, 0x1C),
                             );
                             let h_resp = h_resp.on_hover_text(
-                                "Click to collapse/expand · Right-click to ungroup",
+                                "Click to collapse/expand · Right-click for group options",
                             );
                             if h_resp.clicked() {
                                 toggle_group_id = Some(g.id);
                             } else if h_resp.secondary_clicked() {
-                                ungroup_id = Some(g.id);
+                                let menu_pos = ui
+                                    .input(|i| i.pointer.interact_pos())
+                                    .unwrap_or(pill_rect.left_bottom());
+                                anim.group_context_menu = Some((g.id, menu_pos));
                             }
                             ui.add_space(2.0);
                             for &tid in &g.tab_ids {
                                 grouped_ids.insert(tid);
-                                if g.collapsed {
+                                if g.collapsed && active_tab != Some(tid) {
                                     continue;
                                 }
                                 if let Some(tab) = state.tab(tid) {
@@ -776,14 +826,18 @@ pub fn show_vertical_tab_rail(
                                             ui,
                                             &p,
                                             tab,
-                                            active_tab == Some(tid),
+                                            active_tab == Some(tid)
+                                                || anim.split_secondary_tab == Some(tid),
                                             favicons,
                                             favicon_urls.get(&tid).map(String::as_str),
                                             anim,
                                             actions,
                                         );
                                         ui.painter().line_segment(
-                                            [pos2(row_start.x + 4.0, row_rect.top()), pos2(row_start.x + 4.0, row_rect.bottom())],
+                                            [
+                                                pos2(row_start.x + 4.0, row_rect.top()),
+                                                pos2(row_start.x + 4.0, row_rect.bottom()),
+                                            ],
                                             Stroke::new(2.0, gc),
                                         );
                                     });
@@ -797,9 +851,7 @@ pub fn show_vertical_tab_rail(
                                 g.collapsed = !g.collapsed;
                             }
                         }
-                        if let Some(gid) = ungroup_id {
-                            anim.tab_groups.retain(|g| g.id != gid);
-                        }
+                        show_tab_group_overlays(ui.ctx(), &p, anim);
 
                         // Thin divider separating shortcuts/workspaces/groups from open tabs
                         if !state.essentials().is_empty()
@@ -877,7 +929,11 @@ pub fn show_vertical_tab_rail(
                             && !dragging_over_pin_zone;
                         let end_gap_h = ui.ctx().animate_value_with_time(
                             Id::unique("tab_drag_gap_end"),
-                            if want_end_gap { TAB_ROW_HEIGHT + 2.0 } else { 0.0 },
+                            if want_end_gap {
+                                TAB_ROW_HEIGHT + 2.0
+                            } else {
+                                0.0
+                            },
                             0.13,
                         );
                         if end_gap_h > 0.5 {
@@ -924,7 +980,8 @@ pub fn show_vertical_tab_rail(
                                         Stroke::new(1.2, p.accent),
                                         egui::StrokeKind::Inside,
                                     );
-                                    let g_icon_c = pos2(ghost_rect.left() + 14.0, ghost_rect.center().y);
+                                    let g_icon_c =
+                                        pos2(ghost_rect.left() + 14.0, ghost_rect.center().y);
                                     icons::paint_sized(
                                         &fg,
                                         g_icon_c,
@@ -934,7 +991,10 @@ pub fn show_vertical_tab_rail(
                                     );
                                     let title_clip = Rect::from_min_size(
                                         pos2(ghost_rect.left() + 28.0, ghost_rect.top()),
-                                        Vec2::new((ghost_rect.width() - 36.0).max(20.0), ghost_rect.height()),
+                                        Vec2::new(
+                                            (ghost_rect.width() - 36.0).max(20.0),
+                                            ghost_rect.height(),
+                                        ),
                                     );
                                     let galley = fg.layout_no_wrap(
                                         dtab.title.clone(),
@@ -945,7 +1005,11 @@ pub fn show_vertical_tab_rail(
                                         ghost_rect.left() + 28.0,
                                         (ghost_rect.center().y - galley.size().y * 0.5).round(),
                                     );
-                                    fg.with_clip_rect(title_clip).galley(tpos, galley, p.text_primary);
+                                    fg.with_clip_rect(title_clip).galley(
+                                        tpos,
+                                        galley,
+                                        p.text_primary,
+                                    );
                                 }
                             }
                             let inside_rail = pointer_pos.is_some_and(|pt| {
@@ -970,11 +1034,10 @@ pub fn show_vertical_tab_rail(
                                         anim.dragging_tab = None;
                                     }
                                 } else if ui.input(|i| i.pointer.primary_released()) {
-                                    anim.dragging_tab = None;
+                                    // Keep dragging_tab alive until viewport.rs checks Split View drop zones.
                                 }
                             } else if ui.input(|i| i.pointer.primary_released()) {
-                                // Released outside rail — snap back cleanly without dropping the tab.
-                                anim.dragging_tab = None;
+                                // Keep dragging_tab alive until viewport.rs checks Split View drop zones.
                             }
                         }
 
@@ -992,8 +1055,11 @@ pub fn show_vertical_tab_rail(
             ui.add_space(2.0);
             let footer_w = ui.available_width();
             let footer_h = FOOTER_HEIGHT - 4.0;
-            let (footer_rect, _) = ui.allocate_exact_size(Vec2::new(footer_w, footer_h), Sense::hover());
-            let active_dl = downloads.iter().any(|d| d.state == DownloadState::InProgress);
+            let (footer_rect, _) =
+                ui.allocate_exact_size(Vec2::new(footer_w, footer_h), Sense::hover());
+            let active_dl = downloads
+                .iter()
+                .any(|d| d.state == DownloadState::InProgress);
             let items: [(&str, &str, IconKind, bool, UiAction); 4] = [
                 (
                     "vrail_bm",
@@ -1082,17 +1148,27 @@ pub fn show_vertical_tab_rail(
         if h_resp.hovered() || h_resp.dragged() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
             let line_x = (r.right() + 4.0).round();
-            ui.ctx().layer_painter(egui::LayerId::new(Order::Foreground, Id::unique("vrail_resize_line"))).line_segment(
-                [pos2(line_x, r.top() + 12.0), pos2(line_x, r.bottom() - 12.0)],
-                Stroke::new(2.0, p.accent),
-            );
+            ui.ctx()
+                .layer_painter(egui::LayerId::new(
+                    Order::Foreground,
+                    Id::unique("vrail_resize_line"),
+                ))
+                .line_segment(
+                    [
+                        pos2(line_x, r.top() + 12.0),
+                        pos2(line_x, r.bottom() - 12.0),
+                    ],
+                    Stroke::new(2.0, p.accent),
+                );
         }
         if h_resp.dragged() {
             let delta_x = h_resp.drag_delta().x;
             if config.sidebar_collapsed {
                 if let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
                     if pos.x > r.right() + 44.0 {
-                        ui.ctx().data_mut(|d| d.insert_temp(Id::unique("sidebar_drag_resizing"), false));
+                        ui.ctx().data_mut(|d| {
+                            d.insert_temp(Id::unique("sidebar_drag_resizing"), false)
+                        });
                         actions.push(UiAction::ToggleSidebar);
                     }
                 }
@@ -1100,17 +1176,21 @@ pub fn show_vertical_tab_rail(
                 let raw_w = target_width + delta_x;
                 if let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
                     if pos.x < r.left() + 150.0 {
-                        ui.ctx().data_mut(|d| d.insert_temp(Id::unique("sidebar_drag_resizing"), false));
+                        ui.ctx().data_mut(|d| {
+                            d.insert_temp(Id::unique("sidebar_drag_resizing"), false)
+                        });
                         actions.push(UiAction::ToggleSidebar);
                     } else {
-                        ui.ctx().data_mut(|d| d.insert_temp(Id::unique("sidebar_drag_resizing"), true));
+                        ui.ctx()
+                            .data_mut(|d| d.insert_temp(Id::unique("sidebar_drag_resizing"), true));
                         let next_w = raw_w.clamp(160.0, 420.0).round() as u16;
                         actions.push(UiAction::SetSidebarWidth(next_w));
                     }
                 }
             }
         } else if h_resp.drag_stopped() {
-            ui.ctx().data_mut(|d| d.insert_temp(Id::unique("sidebar_drag_resizing"), false));
+            ui.ctx()
+                .data_mut(|d| d.insert_temp(Id::unique("sidebar_drag_resizing"), false));
             if !config.sidebar_collapsed {
                 actions.push(UiAction::SetSidebarWidth(target_width.round() as u16));
             }
@@ -1188,22 +1268,15 @@ fn show_expanded_sidebar(
             if reload_icon_button(ui, p, "reload", active_loading).clicked() {
                 actions.push(UiAction::Reload);
             }
-            if nav_icon_button(ui, p, "fwd", "Forward (Alt+Right)", IconKind::ArrowRight)
-                .clicked()
+            if nav_icon_button(ui, p, "fwd", "Forward (Alt+Right)", IconKind::ArrowRight).clicked()
             {
                 actions.push(UiAction::Forward);
             }
             if nav_icon_button(ui, p, "back", "Back (Alt+Left)", IconKind::ArrowLeft).clicked() {
                 actions.push(UiAction::Back);
             }
-            if nav_icon_button(
-                ui,
-                p,
-                "collapse",
-                "Collapse sidebar",
-                IconKind::SidebarLeft,
-            )
-            .clicked()
+            if nav_icon_button(ui, p, "collapse", "Collapse sidebar", IconKind::SidebarLeft)
+                .clicked()
             {
                 actions.push(UiAction::ToggleSidebar);
             }
@@ -1214,17 +1287,7 @@ fn show_expanded_sidebar(
 
     // 2. Compact omnibox URL pill
     show_url_bar(
-        ui,
-        state,
-        config,
-        adblock,
-        bookmarks,
-        history,
-        p,
-        url_draft,
-        focus_url,
-        omnibox,
-        anim,
+        ui, state, config, adblock, bookmarks, history, p, url_draft, focus_url, omnibox, anim,
         actions,
     );
 
@@ -1327,7 +1390,7 @@ fn show_expanded_sidebar(
                             anim.dragging_tab = None;
                         }
                     } else if ui.input(|i| i.pointer.primary_released()) {
-                        anim.dragging_tab = None;
+                        // Keep dragging_tab alive until viewport.rs checks Split View drop zones.
                     }
                 }
 
@@ -1364,8 +1427,7 @@ fn show_media_controller(
     let media_tab = state.workspaces().find_map(|ws| {
         ws.tab_ids.iter().find_map(|&tid| {
             let t = state.tab(tid)?;
-            if (t.protection.playing_audio || t.protection.is_muted)
-                && dismissed_tab != Some(tid.0)
+            if (t.protection.playing_audio || t.protection.is_muted) && dismissed_tab != Some(tid.0)
             {
                 Some((
                     tid,
@@ -1508,7 +1570,9 @@ fn show_sidebar_footer(
     anim: &mut SidebarAnimState,
     actions: &mut Vec<UiAction>,
 ) {
-    let active_dl = downloads.iter().any(|d| d.state == DownloadState::InProgress);
+    let active_dl = downloads
+        .iter()
+        .any(|d| d.state == DownloadState::InProgress);
     let active_ws_id = state.active_workspace_id();
     let ws_ids: Vec<WorkspaceId> = state.workspaces().map(|w| w.id).collect();
 
@@ -1539,7 +1603,10 @@ fn show_sidebar_footer(
                 let start_x = row_rect.center().x - total_w * 0.5;
                 for (i, ws_id) in ws_ids.iter().enumerate() {
                     let is_active = *ws_id == active_ws_id;
-                    let c = pos2((start_x + i as f32 * dot_step).round(), row_rect.center().y.round());
+                    let c = pos2(
+                        (start_x + i as f32 * dot_step).round(),
+                        row_rect.center().y.round(),
+                    );
                     let dot_rect = Rect::from_center_size(c, Vec2::splat(10.0));
                     let resp = ui.interact(
                         dot_rect,
@@ -1597,7 +1664,10 @@ fn show_collapsed_sidebar(
     actions: &mut Vec<UiAction>,
 ) {
     ui.vertical_centered(|ui| {
-        let drag_resp = ui.allocate_response(Vec2::new(ui.available_width(), 12.0), Sense::click_and_drag());
+        let drag_resp = ui.allocate_response(
+            Vec2::new(ui.available_width(), 12.0),
+            Sense::click_and_drag(),
+        );
         if drag_resp.drag_started_by(egui::PointerButton::Primary) {
             actions.push(UiAction::DragWindow);
         }
@@ -1610,15 +1680,7 @@ fn show_collapsed_sidebar(
             }
             ui.add_space(SPACING_ITEM);
         }
-        if nav_icon_button(
-            ui,
-            p,
-            "expand",
-            "Expand sidebar",
-            IconKind::SidebarLeft,
-        )
-        .clicked()
-        {
+        if nav_icon_button(ui, p, "expand", "Expand sidebar", IconKind::SidebarLeft).clicked() {
             actions.push(UiAction::ToggleSidebar);
         }
         ui.add_space(SPACING_ITEM);
@@ -1650,13 +1712,8 @@ fn show_collapsed_sidebar(
                 .and_then(|id| state.tab(id))
                 .is_some_and(core::TabState::is_discarded);
 
-            let (rect, btn) = compact_tile_button(
-                ui,
-                p,
-                ("ess_c", slot.index),
-                is_active,
-                is_discarded,
-            );
+            let (rect, btn) =
+                compact_tile_button(ui, p, ("ess_c", slot.index), is_active, is_discarded);
             let text_color = if is_discarded {
                 p.text_discarded
             } else {
@@ -1731,8 +1788,8 @@ fn show_essentials_grid(
     actions: &mut Vec<UiAction>,
 ) -> Option<Rect> {
     let slots = state.essentials();
-    let include_drop = (show_drop_slot || drop_fade > 0.01)
-        && slots.len() < core::DEFAULT_MAX_ESSENTIALS;
+    let include_drop =
+        (show_drop_slot || drop_fade > 0.01) && slots.len() < core::DEFAULT_MAX_ESSENTIALS;
     if slots.is_empty() && !include_drop {
         return None;
     }
@@ -1746,7 +1803,9 @@ fn show_essentials_grid(
     let pointer_pos = ui.input(|i| i.pointer.latest_pos().or_else(|| i.pointer.interact_pos()));
     let mut full_grid_rect: Option<Rect> = None;
     let ess_drag_id = Id::unique("ess_dragging_slot_idx");
-    let mut dragging_slot = ui.ctx().data(|d| d.get_temp::<Option<usize>>(ess_drag_id).flatten());
+    let mut dragging_slot = ui
+        .ctx()
+        .data(|d| d.get_temp::<Option<usize>>(ess_drag_id).flatten());
 
     for row_idx in 0..num_rows {
         let is_drop_only_row = row_idx * cols == slots.len() && include_drop;
@@ -1756,7 +1815,11 @@ fn show_essentials_grid(
             base_tile_h
         };
         if row_idx > 0 {
-            let gap_scaled = if is_drop_only_row { gap * drop_fade } else { gap };
+            let gap_scaled = if is_drop_only_row {
+                gap * drop_fade
+            } else {
+                gap
+            };
             ui.add_space(gap_scaled);
         }
         let (row_rect, _) = ui.allocate_exact_size(Vec2::new(avail, row_h), Sense::hover());
@@ -1779,10 +1842,15 @@ fn show_essentials_grid(
 
             if flat_idx < slots.len() {
                 let slot = &slots[flat_idx];
-                let resp = ui.interact(rect, Id::unique(("ess_tile", slot.index)), Sense::click_and_drag());
+                let resp = ui.interact(
+                    rect,
+                    Id::unique(("ess_tile", slot.index)),
+                    Sense::click_and_drag(),
+                );
                 if resp.drag_started_by(egui::PointerButton::Primary) {
                     dragging_slot = Some(slot.index);
-                    ui.ctx().data_mut(|d| d.insert_temp(ess_drag_id, Some(slot.index)));
+                    ui.ctx()
+                        .data_mut(|d| d.insert_temp(ess_drag_id, Some(slot.index)));
                 }
                 if dragging_slot == Some(slot.index) {
                     if let Some(pt) = pointer_pos {
@@ -1819,7 +1887,8 @@ fn show_essentials_grid(
                             }
                         }
                         dragging_slot = None;
-                        ui.ctx().data_mut(|d| d.insert_temp(ess_drag_id, None::<usize>));
+                        ui.ctx()
+                            .data_mut(|d| d.insert_temp(ess_drag_id, None::<usize>));
                     }
                 }
 
@@ -1864,7 +1933,11 @@ fn show_essentials_grid(
                     bg,
                     Stroke::new(
                         1.0,
-                        Color32::from_white_alpha(if resp.hovered() || is_active { 28 } else { 12 }),
+                        Color32::from_white_alpha(if resp.hovered() || is_active {
+                            28
+                        } else {
+                            12
+                        }),
                     ),
                     egui::StrokeKind::Inside,
                 );
@@ -1901,11 +1974,9 @@ fn show_essentials_grid(
             } else if flat_idx == slots.len() && include_drop {
                 // Animated '+' drop-slot box showing literally where the dragged tab will land
                 let is_hot = pointer_pos.is_some_and(|pt| rect.expand(8.0).contains(pt));
-                let hot_t = ui.ctx().animate_bool_with_time(
-                    Id::unique("ess_drop_box_hot"),
-                    is_hot,
-                    0.10,
-                );
+                let hot_t =
+                    ui.ctx()
+                        .animate_bool_with_time(Id::unique("ess_drop_box_hot"), is_hot, 0.10);
                 let base_a = (drop_fade * (28.0 + hot_t * 48.0)).round() as u8;
                 let fill = Color32::from_rgba_unmultiplied(
                     lerp_color(p.surface_elevated, p.accent, hot_t * 0.45).r(),
@@ -1960,8 +2031,10 @@ fn show_workspace_switcher(
     actions: &mut Vec<UiAction>,
 ) {
     let active_ws_id = state.active_workspace_id();
-    let workspaces: Vec<(WorkspaceId, &str)> =
-        state.workspaces().map(|w| (w.id, w.name.as_str())).collect();
+    let workspaces: Vec<(WorkspaceId, &str)> = state
+        .workspaces()
+        .map(|w| (w.id, w.name.as_str()))
+        .collect();
     if workspaces.is_empty() {
         return;
     }
@@ -1976,19 +2049,16 @@ fn show_workspace_switcher(
         ui.spacing_mut().item_spacing.x = gap;
         for (ws_id, ws_name) in workspaces {
             let selected = ws_id == active_ws_id;
-            let (rect, resp) =
-                ui.allocate_exact_size(Vec2::new(pill_w, 28.0), Sense::click());
+            let (rect, resp) = ui.allocate_exact_size(Vec2::new(pill_w, 28.0), Sense::click());
 
             let hover_t = ui.ctx().animate_bool_with_time(
                 Id::unique(("ws_hover", ws_id.0)),
                 resp.hovered() && !selected,
                 0.10,
             );
-            let active_t = ui.ctx().animate_bool_with_time(
-                Id::unique(("ws_active", ws_id.0)),
-                selected,
-                0.12,
-            );
+            let active_t =
+                ui.ctx()
+                    .animate_bool_with_time(Id::unique(("ws_active", ws_id.0)), selected, 0.12);
 
             let bg = lerp_color(
                 lerp_color(Color32::TRANSPARENT, p.surface_hover, hover_t),
@@ -2022,11 +2092,9 @@ fn new_tab_button(ui: &mut Ui, p: &Palette) -> egui::Response {
         Vec2::new(ui.available_width(), TAB_ROW_HEIGHT),
         Sense::click(),
     );
-    let hover_t = ui.ctx().animate_bool_with_time(
-        Id::unique("new_tab_hover"),
-        resp.hovered(),
-        0.10,
-    );
+    let hover_t =
+        ui.ctx()
+            .animate_bool_with_time(Id::unique("new_tab_hover"), resp.hovered(), 0.10);
     let bg = lerp_color(Color32::TRANSPARENT, p.surface_hover, hover_t);
     let text_col = lerp_color(p.text_secondary, p.text_primary, hover_t);
 
@@ -2062,8 +2130,10 @@ fn show_tab_row(
     actions: &mut Vec<UiAction>,
 ) -> Rect {
     let row_width = ui.available_width();
-    let (rect, row_resp) =
-        ui.allocate_exact_size(Vec2::new(row_width, TAB_ROW_HEIGHT), Sense::click_and_drag());
+    let (rect, row_resp) = ui.allocate_exact_size(
+        Vec2::new(row_width, TAB_ROW_HEIGHT),
+        Sense::click_and_drag(),
+    );
 
     if row_resp.drag_started_by(egui::PointerButton::Primary) {
         anim.dragging_tab = Some(tab.id);
@@ -2101,11 +2171,9 @@ fn show_tab_row(
         hovered && !is_active,
         0.10,
     );
-    let active_t = ui.ctx().animate_bool_with_time(
-        Id::unique(("tab_active", tab.id.0)),
-        is_active,
-        0.12,
-    );
+    let active_t =
+        ui.ctx()
+            .animate_bool_with_time(Id::unique(("tab_active", tab.id.0)), is_active, 0.12);
 
     let is_being_dragged = anim.dragging_tab == Some(tab.id);
     let active_pill_fill = if p.is_dark {
@@ -2148,7 +2216,11 @@ fn show_tab_row(
     let title_color = if is_discarded {
         p.text_discarded
     } else {
-        lerp_color(p.text_secondary, p.text_primary, active_t.max(hover_t * 0.6))
+        lerp_color(
+            p.text_secondary,
+            p.text_primary,
+            active_t.max(hover_t * 0.6),
+        )
     };
 
     let fallback_icon = internal_tab_icon(&tab.url);
@@ -2158,7 +2230,13 @@ fn show_tab_row(
         lerp_color(p.text_secondary, p.text_primary, active_t)
     };
     if is_discarded {
-        icons::paint_sized(ui.painter(), icon_center, fallback_icon, 14.0, fallback_color);
+        icons::paint_sized(
+            ui.painter(),
+            icon_center,
+            fallback_icon,
+            14.0,
+            fallback_color,
+        );
     } else if tab.protection.is_muted {
         icons::paint(ui, icon_center, IconKind::VolumeOff, p.text_secondary);
     } else if tab.protection.playing_audio {
@@ -2175,7 +2253,13 @@ fn show_tab_row(
                 Color32::WHITE,
             );
         } else {
-            icons::paint_sized(ui.painter(), icon_center, fallback_icon, 14.0, fallback_color);
+            icons::paint_sized(
+                ui.painter(),
+                icon_center,
+                fallback_icon,
+                14.0,
+                fallback_color,
+            );
         }
     } else if parse_internal_url(&tab.url).is_none() {
         let host = extract_host(&tab.url).unwrap_or_default();
@@ -2191,7 +2275,13 @@ fn show_tab_row(
             icons::paint(ui, icon_center, fallback_icon, fallback_color);
         }
     } else {
-        icons::paint_sized(ui.painter(), icon_center, fallback_icon, 14.0, fallback_color);
+        icons::paint_sized(
+            ui.painter(),
+            icon_center,
+            fallback_icon,
+            14.0,
+            fallback_color,
+        );
     }
 
     let close_target = hovered || is_active;
@@ -2204,11 +2294,9 @@ fn show_tab_row(
     let title_left = rect.left() + 28.0;
     let title_right = rect.right() - right_pad;
     let max_title_w = (title_right - title_left).max(20.0);
-    let galley = ui.painter().layout_no_wrap(
-        tab.title.clone(),
-        FontId::proportional(13.0),
-        title_color,
-    );
+    let galley =
+        ui.painter()
+            .layout_no_wrap(tab.title.clone(), FontId::proportional(13.0), title_color);
     let title_pos = pos2(
         title_left.round(),
         (rect.center().y - galley.size().y * 0.5).round(),
@@ -2230,7 +2318,13 @@ fn show_tab_row(
             p.text_secondary
         };
         let x_color = lerp_color(Color32::TRANSPARENT, base_x, alpha);
-        icons::paint_sized(ui.painter(), close_rect.center(), IconKind::Close, 13.0, x_color);
+        icons::paint_sized(
+            ui.painter(),
+            close_rect.center(),
+            IconKind::Close,
+            13.0,
+            x_color,
+        );
     }
 
     if mute_resp.is_some_and(|r| r.clicked()) {
@@ -2296,11 +2390,7 @@ pub(crate) fn show_browser_menu(
         *menu_open = false;
     }
 
-    let open_t = ctx.animate_bool_with_time(
-        Id::unique("browser_menu_open_anim"),
-        *menu_open,
-        0.13,
-    );
+    let open_t = ctx.animate_bool_with_time(Id::unique("browser_menu_open_anim"), *menu_open, 0.13);
     if !*menu_open && open_t <= 0.01 {
         crate::ui::clear_popover_guard(ctx, menu_guard_id);
         return;
@@ -2310,7 +2400,10 @@ pub(crate) fn show_browser_menu(
     let bounds = ctx.content_rect();
     let trigger_rect = anim.menu_anchor.unwrap_or_else(|| {
         Rect::from_min_size(
-            pos2((sidebar_rect.right() - 36.0).round(), sidebar_rect.top() + 8.0),
+            pos2(
+                (sidebar_rect.right() - 36.0).round(),
+                sidebar_rect.top() + 8.0,
+            ),
             Vec2::splat(28.0),
         )
     });
@@ -2323,9 +2416,10 @@ pub(crate) fn show_browser_menu(
         let top_y = trigger_rect.bottom() + 6.0 + (1.0 - ease) * -6.0;
         (Align2::RIGHT_TOP, pos2(right_x.round(), top_y.round()))
     } else {
-        let left_x = trigger_rect
-            .left()
-            .clamp(bounds.left() + 8.0, (bounds.right() - menu_w - 8.0).max(bounds.left() + 8.0));
+        let left_x = trigger_rect.left().clamp(
+            bounds.left() + 8.0,
+            (bounds.right() - menu_w - 8.0).max(bounds.left() + 8.0),
+        );
         let bot_y = trigger_rect.top() - 6.0 + (1.0 - ease) * 6.0;
         (Align2::LEFT_BOTTOM, pos2(left_x.round(), bot_y.round()))
     };
@@ -2344,7 +2438,10 @@ pub(crate) fn show_browser_menu(
                     Rect::from_min_size(max_r.min, Vec2::new(max_r.width(), clip_h))
                 } else {
                     Rect::from_min_max(
-                        pos2(max_r.left(), (max_r.bottom() - clip_h).max(bounds.top() + 8.0)),
+                        pos2(
+                            max_r.left(),
+                            (max_r.bottom() - clip_h).max(bounds.top() + 8.0),
+                        ),
                         max_r.max,
                     )
                 };
@@ -2439,15 +2536,35 @@ pub(crate) fn show_browser_menu(
                         actions.push(UiAction::ToggleFullscreen);
                         *menu_open = false;
                     }
-                    let layout_label = match tab_layout {
-                        TabLayout::VerticalSidebar => "Top bar + vertical tabs",
-                        TabLayout::TopbarWithVerticalTabs => "Horizontal tab strip",
-                        TabLayout::HorizontalTopBar => "Vertical Sidebar",
-                    };
-                    if menu_row(ui, p, layout_label, "").clicked() {
-                        actions.push(UiAction::ToggleTabLayout);
-                        *menu_open = false;
-                    }
+                    ui.horizontal(|ui| {
+                        ui.add_space(6.0);
+                        for (layout, label) in [
+                            (TabLayout::HorizontalTopBar, "Horizontal"),
+                            (TabLayout::VerticalSidebar, "Vertical"),
+                            (TabLayout::TopbarWithVerticalTabs, "Combined"),
+                        ] {
+                            let active = tab_layout == layout;
+                            let btn =
+                                Button::new(RichText::new(label).size(11.0).color(if active {
+                                    p.text_primary
+                                } else {
+                                    p.text_secondary
+                                }))
+                                .fill(if active {
+                                    p.surface_active
+                                } else {
+                                    Color32::TRANSPARENT
+                                })
+                                .stroke(Stroke::new(1.0, if active { p.accent } else { p.border }))
+                                .corner_radius(CornerRadius::same(6))
+                                .min_size(Vec2::new(62.0, 22.0));
+                            if ui.add(btn).clicked() {
+                                actions.push(UiAction::SetTabLayout(layout));
+                                *menu_open = false;
+                            }
+                        }
+                    });
+                    ui.add_space(2.0);
                     if menu_row(ui, p, "Bookmarks Bar", "Ctrl+Shift+B").clicked() {
                         actions.push(UiAction::ToggleBookmarksBar);
                         *menu_open = false;
@@ -2493,11 +2610,9 @@ fn menu_row(ui: &mut Ui, p: &Palette, label: &str, shortcut: &str) -> egui::Resp
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
-    let hover_t = ui.ctx().animate_bool_with_time(
-        Id::unique(("bmenu_hover", label)),
-        resp.hovered(),
-        0.075,
-    );
+    let hover_t =
+        ui.ctx()
+            .animate_bool_with_time(Id::unique(("bmenu_hover", label)), resp.hovered(), 0.075);
     if hover_t > 0.01 {
         let hover_fill = if p.is_dark {
             Color32::from_rgba_unmultiplied(255, 255, 255, 48)
@@ -2531,11 +2646,16 @@ fn menu_row(ui: &mut Ui, p: &Palette, label: &str, shortcut: &str) -> egui::Resp
 
 fn zoom_mini_btn(ui: &mut Ui, p: &Palette, label: &str) -> egui::Response {
     ui.add(
-        Button::new(RichText::new(label).size(11.0).monospace().color(p.text_primary))
-            .fill(p.surface_elevated)
-            .stroke(Stroke::new(1.0, p.border))
-            .corner_radius(CornerRadius::same(CHROME_RADIUS))
-            .min_size(Vec2::new(24.0, 22.0)),
+        Button::new(
+            RichText::new(label)
+                .size(11.0)
+                .monospace()
+                .color(p.text_primary),
+        )
+        .fill(p.surface_elevated)
+        .stroke(Stroke::new(1.0, p.border))
+        .corner_radius(CornerRadius::same(CHROME_RADIUS))
+        .min_size(Vec2::new(24.0, 22.0)),
     )
 }
 
@@ -2574,11 +2694,9 @@ pub(crate) fn nav_icon_button_colored(
     highlighted: bool,
 ) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-    let hover_t = ui.ctx().animate_bool_with_time(
-        Id::unique(("nav_hover", id_tag)),
-        resp.hovered(),
-        0.12,
-    );
+    let hover_t =
+        ui.ctx()
+            .animate_bool_with_time(Id::unique(("nav_hover", id_tag)), resp.hovered(), 0.12);
     let nudge_t = ui.ctx().animate_bool_with_time(
         Id::unique(("nav_nudge", id_tag)),
         resp.hovered() || resp.is_pointer_button_down_on(),
@@ -2595,11 +2713,20 @@ pub(crate) fn nav_icon_button_colored(
     } else {
         p.text_secondary
     };
-    let icon_col = lerp_color(base_col, p.text_primary, if highlighted { 0.0 } else { hover_t });
+    let icon_col = lerp_color(
+        base_col,
+        p.text_primary,
+        if highlighted { 0.0 } else { hover_t },
+    );
 
     ui.painter()
         .rect_filled(rect, CornerRadius::same(CHROME_RADIUS), bg);
-    icons::paint(ui, pos2(rect.center().x + dx, rect.center().y), kind, icon_col);
+    icons::paint(
+        ui,
+        pos2(rect.center().x + dx, rect.center().y),
+        kind,
+        icon_col,
+    );
     resp.on_hover_text(tooltip)
 }
 
@@ -2610,11 +2737,9 @@ pub(crate) fn reload_icon_button(
     is_loading: bool,
 ) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-    let hover_t = ui.ctx().animate_bool_with_time(
-        Id::unique(("reload_hover", id_tag)),
-        resp.hovered(),
-        0.12,
-    );
+    let hover_t =
+        ui.ctx()
+            .animate_bool_with_time(Id::unique(("reload_hover", id_tag)), resp.hovered(), 0.12);
     let bg = lerp_color(Color32::TRANSPARENT, p.surface_hover, hover_t);
     ui.painter()
         .rect_filled(rect, CornerRadius::same(CHROME_RADIUS), bg);
@@ -2636,16 +2761,12 @@ pub(crate) fn morphing_menu_button(
     open: bool,
 ) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-    let hover_t = ui.ctx().animate_bool_with_time(
-        Id::unique(("menu_hover", id_tag)),
-        resp.hovered(),
-        0.08,
-    );
-    let open_t = ui.ctx().animate_bool_with_time(
-        Id::unique(("menu_morph", id_tag)),
-        open,
-        0.12,
-    );
+    let hover_t =
+        ui.ctx()
+            .animate_bool_with_time(Id::unique(("menu_hover", id_tag)), resp.hovered(), 0.08);
+    let open_t = ui
+        .ctx()
+        .animate_bool_with_time(Id::unique(("menu_morph", id_tag)), open, 0.12);
 
     let bg = lerp_color(
         lerp_color(Color32::TRANSPARENT, p.surface_hover, hover_t),
@@ -2671,10 +2792,14 @@ pub(crate) fn morphing_menu_button(
     } else {
         let arm = 4.5 * ((open_t - 0.5) * 2.0);
         let stroke = Stroke::new(1.5, col);
-        ui.painter()
-            .line_segment([pos2(c.x - arm, c.y - arm), pos2(c.x + arm, c.y + arm)], stroke);
-        ui.painter()
-            .line_segment([pos2(c.x + arm, c.y - arm), pos2(c.x - arm, c.y + arm)], stroke);
+        ui.painter().line_segment(
+            [pos2(c.x - arm, c.y - arm), pos2(c.x + arm, c.y + arm)],
+            stroke,
+        );
+        ui.painter().line_segment(
+            [pos2(c.x + arm, c.y - arm), pos2(c.x - arm, c.y + arm)],
+            stroke,
+        );
     }
     resp.on_hover_text("Menu")
 }
@@ -2736,7 +2861,13 @@ fn paint_tab_icon_at(
         p.text_secondary
     };
     if is_discarded {
-        icons::paint_sized(ui.painter(), icon_center, fallback_icon, 14.0, fallback_color);
+        icons::paint_sized(
+            ui.painter(),
+            icon_center,
+            fallback_icon,
+            14.0,
+            fallback_color,
+        );
     } else if tab.protection.is_muted {
         icons::paint(ui, icon_center, IconKind::VolumeOff, p.text_secondary);
     } else if tab.protection.playing_audio {
@@ -2753,7 +2884,13 @@ fn paint_tab_icon_at(
                 Color32::WHITE,
             );
         } else {
-            icons::paint_sized(ui.painter(), icon_center, fallback_icon, 14.0, fallback_color);
+            icons::paint_sized(
+                ui.painter(),
+                icon_center,
+                fallback_icon,
+                14.0,
+                fallback_color,
+            );
         }
     } else if parse_internal_url(&tab.url).is_none() {
         let host = extract_host(&tab.url).unwrap_or_default();
@@ -2770,7 +2907,13 @@ fn paint_tab_icon_at(
             icons::paint(ui, icon_center, fallback_icon, fallback_color);
         }
     } else {
-        icons::paint_sized(ui.painter(), icon_center, fallback_icon, 14.0, fallback_color);
+        icons::paint_sized(
+            ui.painter(),
+            icon_center,
+            fallback_icon,
+            14.0,
+            fallback_color,
+        );
     }
 }
 
@@ -2787,11 +2930,9 @@ fn compact_tile_button(
         resp.hovered() && !is_active,
         0.10,
     );
-    let active_t = ui.ctx().animate_bool_with_time(
-        Id::unique(("compact_active", &id_salt)),
-        is_active,
-        0.12,
-    );
+    let active_t =
+        ui.ctx()
+            .animate_bool_with_time(Id::unique(("compact_active", &id_salt)), is_active, 0.12);
     let bg = lerp_color(
         lerp_color(Color32::TRANSPARENT, p.surface_hover, hover_t),
         p.surface_active,
@@ -2820,7 +2961,9 @@ pub(crate) fn show_tab_context_menu(
     let screen = ctx.content_rect();
     let menu_w = 204.0;
     let menu_pos = pos2(
-        menu.screen_pos.x.min((screen.right() - menu_w - 8.0).max(8.0)),
+        menu.screen_pos
+            .x
+            .min((screen.right() - menu_w - 8.0).max(8.0)),
         menu.screen_pos.y.min((screen.bottom() - 240.0).max(8.0)),
     );
 
@@ -2867,11 +3010,36 @@ pub(crate) fn show_tab_context_menu(
                         });
                         *slot = None;
                     }
-                    if in_group && menu_row(ui, p, "Remove from group", "").clicked() {
-                        for g in &mut anim.tab_groups {
-                            g.tab_ids.retain(|id| *id != tab.id);
+                    let existing_groups: Vec<(u64, String, [u8; 3], bool)> = anim
+                        .tab_groups
+                        .iter()
+                        .map(|g| (g.id, g.name.clone(), g.color, g.tab_ids.contains(&tab.id)))
+                        .collect();
+                    if !existing_groups.is_empty() {
+                        for (gid, gname, gcolor, is_member) in existing_groups {
+                            if is_member {
+                                continue;
+                            }
+                            let label = format!("Add to group: {gname}");
+                            let resp = menu_row(ui, p, &label, "");
+                            let dot_c = Color32::from_rgb(gcolor[0], gcolor[1], gcolor[2]);
+                            ui.painter().circle_filled(
+                                pos2(resp.rect.right() - 12.0, resp.rect.center().y),
+                                4.0,
+                                dot_c,
+                            );
+                            if resp.clicked() {
+                                crate::session::assign_tab_to_group(
+                                    &mut anim.tab_groups,
+                                    tab.id,
+                                    gid,
+                                );
+                                *slot = None;
+                            }
                         }
-                        anim.tab_groups.retain(|g| !g.tab_ids.is_empty());
+                    }
+                    if in_group && menu_row(ui, p, "Remove from group", "").clicked() {
+                        crate::session::remove_tab_from_groups(&mut anim.tab_groups, tab.id);
                         *slot = None;
                     }
                     draw_hairline(ui, p);
@@ -3014,13 +3182,8 @@ fn show_essential_edit_popover(
                 });
         });
 
-    let outside = crate::ui::should_dismiss_outside_click(
-        ctx,
-        guard_id,
-        true,
-        area_resp.response.rect,
-        None,
-    );
+    let outside =
+        crate::ui::should_dismiss_outside_click(ctx, guard_id, true, area_resp.response.rect, None);
     if close_popover || outside || ctx.input(|i| i.key_pressed(Key::Escape)) {
         crate::ui::clear_popover_guard(ctx, guard_id);
         *edit_slot = None;
@@ -3039,9 +3202,24 @@ enum WindowControlKind {
 /// Renders macOS-style `14×14px` traffic-light dots (`10px` gap) with `×`, `−`, `⤢` glyphs revealed on group hover.
 fn show_traffic_light_dots(ui: &mut Ui, p: &Palette, rtl: bool, actions: &mut Vec<UiAction>) {
     let dots_ltr = [
-        (WindowControlKind::Close, "Close", Color32::from_rgb(0xE0, 0x62, 0x5A), IconKind::Close),
-        (WindowControlKind::Minimize, "Minimize", Color32::from_rgb(0xDF, 0xA8, 0x4A), IconKind::Minimize),
-        (WindowControlKind::Maximize, "Maximize / Restore", Color32::from_rgb(0x5E, 0xB8, 0x6A), IconKind::Maximize),
+        (
+            WindowControlKind::Close,
+            "Close",
+            Color32::from_rgb(0xE0, 0x62, 0x5A),
+            IconKind::Close,
+        ),
+        (
+            WindowControlKind::Minimize,
+            "Minimize",
+            Color32::from_rgb(0xDF, 0xA8, 0x4A),
+            IconKind::Minimize,
+        ),
+        (
+            WindowControlKind::Maximize,
+            "Maximize / Restore",
+            Color32::from_rgb(0x5E, 0xB8, 0x6A),
+            IconKind::Maximize,
+        ),
     ];
     let order: [usize; 3] = if rtl { [2, 1, 0] } else { [0, 1, 2] };
     ui.spacing_mut().item_spacing.x = 10.0;
@@ -3057,8 +3235,11 @@ fn show_traffic_light_dots(ui: &mut Ui, p: &Palette, rtl: bool, actions: &mut Ve
             Vec2::new(group_w, 20.0),
         )
     };
-    let group_hovered = ui
-        .input(|i| i.pointer.hover_pos().is_some_and(|pt| group_rect.contains(pt)));
+    let group_hovered = ui.input(|i| {
+        i.pointer
+            .hover_pos()
+            .is_some_and(|pt| group_rect.contains(pt))
+    });
     for idx in order {
         let (kind, tip, hover_col, glyph) = dots_ltr[idx];
         let (rect, resp) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::click());
@@ -3184,9 +3365,7 @@ pub fn show_window_controls(ui: &mut Ui, p: &Palette, actions: &mut Vec<UiAction
     if window_control_button(ui, p, "Close", WindowControlKind::Close).clicked() {
         actions.push(UiAction::Quit);
     }
-    if window_control_button(ui, p, "Maximize / Restore", WindowControlKind::Maximize)
-        .clicked()
-    {
+    if window_control_button(ui, p, "Maximize / Restore", WindowControlKind::Maximize).clicked() {
         actions.push(UiAction::ToggleMaximizeWindow);
     }
     if window_control_button(ui, p, "Minimize", WindowControlKind::Minimize).clicked() {
@@ -3220,4 +3399,144 @@ fn window_control_button(
     };
     icons::paint_sized(ui.painter(), rect.center(), icon_kind, icon_size, fg);
     resp.on_hover_text(tooltip)
+}
+
+/// Renders the shared right-click context menu (Collapse/Expand, Rename, Recolor,
+/// Ungroup) and rename modal for collapsible tab groups in both layouts.
+pub(crate) fn show_tab_group_overlays(
+    ctx: &egui::Context,
+    p: &Palette,
+    anim: &mut SidebarAnimState,
+) {
+    const GROUP_COLORS: [[u8; 3]; 6] = [
+        [0xF4, 0x9B, 0x9B], // Coral
+        [0x8C, 0xC4, 0xFF], // Sky
+        [0xB8, 0xE9, 0x86], // Lime
+        [0xFF, 0xD2, 0x7F], // Amber
+        [0xC4, 0xA7, 0xFF], // Lavender
+        [0x80, 0xE5, 0xC3], // Mint
+    ];
+
+    if let Some((gid, pos)) = anim.group_context_menu {
+        let Some((gname, gcollapsed, gcolor)) = anim
+            .tab_groups
+            .iter()
+            .find(|g| g.id == gid)
+            .map(|g| (g.name.clone(), g.collapsed, g.color))
+        else {
+            anim.group_context_menu = None;
+            return;
+        };
+
+        let mut close_menu = false;
+        let area_resp = Area::new(Id::unique("tab_group_context_menu"))
+            .order(Order::Foreground)
+            .fixed_pos(pos)
+            .show(ctx, |ui| {
+                Frame::new()
+                    .fill(p.popover_bg)
+                    .stroke(Stroke::new(1.0, p.border))
+                    .corner_radius(CornerRadius::same(10))
+                    .inner_margin(Margin::same(6))
+                    .show(ui, |ui| {
+                        ui.set_width(188.0);
+                        ui.spacing_mut().item_spacing = Vec2::new(0.0, 2.0);
+                        let toggle_label = if gcollapsed {
+                            "Expand group"
+                        } else {
+                            "Collapse group"
+                        };
+                        if menu_row(ui, p, toggle_label, "").clicked() {
+                            crate::session::toggle_group_collapsed(&mut anim.tab_groups, gid);
+                            close_menu = true;
+                        }
+                        if menu_row(ui, p, "Rename group...", "").clicked() {
+                            anim.group_rename_dialog = Some((gid, gname.clone()));
+                            close_menu = true;
+                        }
+                        draw_hairline(ui, p);
+                        ui.horizontal(|ui| {
+                            ui.add_space(6.0);
+                            ui.label(RichText::new("Color").size(11.0).color(p.text_secondary));
+                            ui.add_space(6.0);
+                            for c in GROUP_COLORS {
+                                let (sr, sresp) =
+                                    ui.allocate_exact_size(Vec2::new(16.0, 16.0), Sense::click());
+                                let fill = Color32::from_rgb(c[0], c[1], c[2]);
+                                ui.painter().circle_filled(sr.center(), 6.5, fill);
+                                if c == gcolor {
+                                    ui.painter().circle_stroke(
+                                        sr.center(),
+                                        7.5,
+                                        Stroke::new(1.5, p.text_primary),
+                                    );
+                                }
+                                if sresp.clicked() {
+                                    if let Some(g) =
+                                        anim.tab_groups.iter_mut().find(|g| g.id == gid)
+                                    {
+                                        g.color = c;
+                                    }
+                                    close_menu = true;
+                                }
+                            }
+                        });
+                        draw_hairline(ui, p);
+                        if menu_row(ui, p, "Ungroup", "").clicked() {
+                            anim.tab_groups.retain(|g| g.id != gid);
+                            close_menu = true;
+                        }
+                    });
+            });
+
+        if close_menu
+            || ctx.input(|i| i.key_pressed(egui::Key::Escape))
+            || (ctx.input(|i| i.pointer.any_click())
+                && ctx
+                    .input(|i| i.pointer.interact_pos())
+                    .is_some_and(|pt| !area_resp.response.rect.contains(pt)))
+        {
+            anim.group_context_menu = None;
+        }
+    }
+
+    if let Some((gid, mut draft)) = anim.group_rename_dialog.take() {
+        let mut keep_open = true;
+        egui::Window::new("Rename Tab Group")
+            .id(Id::unique("tab_group_rename_modal"))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .show(ctx, |ui| {
+                ui.set_min_width(240.0);
+                let resp = ui.add(
+                    egui::TextEdit::singleline(&mut draft)
+                        .hint_text("Group name")
+                        .desired_width(220.0),
+                );
+                resp.request_focus();
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    let commit = ui.button("Save").clicked()
+                        || (resp.lost_focus() && ctx.input(|i| i.key_pressed(egui::Key::Enter)));
+                    if commit {
+                        let trimmed = draft.trim();
+                        if !trimmed.is_empty() {
+                            if let Some(g) = anim.tab_groups.iter_mut().find(|g| g.id == gid) {
+                                g.name = trimmed.to_owned();
+                            }
+                        }
+                        keep_open = false;
+                    }
+                    if ui.button("Cancel").clicked()
+                        || ctx.input(|i| i.key_pressed(egui::Key::Escape))
+                    {
+                        keep_open = false;
+                    }
+                });
+            });
+        if keep_open {
+            anim.group_rename_dialog = Some((gid, draft));
+        }
+    }
 }

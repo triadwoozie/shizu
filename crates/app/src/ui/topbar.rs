@@ -6,8 +6,8 @@ use std::time::Instant;
 use adblock_engine::{extract_host, AdblockEngine};
 use core::{BrowserState, TabId, TabLifecycle};
 use egui::{
-    pos2, Align, Color32, CornerRadius, FontId, Frame, Id, Layout, Margin, Rect, ScrollArea,
-    Sense, Stroke, Ui, Vec2,
+    pos2, Align, Color32, CornerRadius, FontId, Frame, Id, Layout, Margin, Rect, ScrollArea, Sense,
+    Stroke, Ui, Vec2,
 };
 
 use crate::autocomplete::OmniboxState;
@@ -46,12 +46,18 @@ pub fn show_topbar(
 ) {
     let p = Palette::for_ctx(ui.ctx(), config);
     let metrics = crate::theme::LayoutMetrics::for_density(config.ui_density);
-    let pad = if config.compact_mode { 6 } else { SIDEBAR_PADDING as i8 };
+    let pad = if config.compact_mode {
+        6
+    } else {
+        SIDEBAR_PADDING as i8
+    };
     let show_horiz_strip = config.tab_layout == TabLayout::HorizontalTopBar;
     let strip_h = metrics.tab_strip_height;
     let custom_h_id = Id::unique("topbar_custom_nav_h");
     let custom_nav_h = ui.ctx().data(|d| d.get_temp::<f32>(custom_h_id));
-    let nav_h = custom_nav_h.unwrap_or(metrics.nav_toolbar_height).clamp(32.0, 68.0);
+    let nav_h = custom_nav_h
+        .unwrap_or(metrics.nav_toolbar_height)
+        .clamp(32.0, 68.0);
     let url_h = if custom_nav_h.is_some() {
         (nav_h * 0.74).clamp(24.0, 50.0)
     } else {
@@ -95,7 +101,9 @@ pub fn show_topbar(
             // Paint Firefox Color / packed custom theme header overlay image (top-right anchored)
             // + subtle scanlines behind toolbar controls.
             if let Some(fx) = ui.ctx().data(|d| {
-                d.get_temp::<std::sync::Arc<crate::fx_theme::FxTheme>>(Id::unique("active_fx_theme"))
+                d.get_temp::<std::sync::Arc<crate::fx_theme::FxTheme>>(Id::unique(
+                    "active_fx_theme",
+                ))
             }) {
                 let top_r = ui.max_rect();
                 if let Some(tex) = fx.header_texture(ui.ctx()) {
@@ -147,16 +155,15 @@ pub fn show_topbar(
                 .active_tab_id()
                 .and_then(|id| state.tab(id))
                 .is_some_and(|t| t.url.is_empty());
-            let show_bm_bar = config.is_bookmarks_bar_visible(is_new_tab)
-                && (!config.compact_mode || is_new_tab);
+            let show_bm_bar =
+                config.is_bookmarks_bar_visible(is_new_tab) && (!config.compact_mode || is_new_tab);
 
             // 2. Grounded navigation toolbar (active tab blends cleanly into this bar).
-            let (nav_outer_rect, _) = ui.allocate_exact_size(
-                Vec2::new(ui.available_width(), nav_h),
-                Sense::hover(),
-            );
+            let (nav_outer_rect, _) =
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), nav_h), Sense::hover());
             if show_horiz_strip {
-                ui.painter().rect_filled(nav_outer_rect, CornerRadius::ZERO, toolbar_bg);
+                ui.painter()
+                    .rect_filled(nav_outer_rect, CornerRadius::ZERO, toolbar_bg);
                 if !show_bm_bar {
                     ui.painter().line_segment(
                         [
@@ -217,8 +224,14 @@ pub fn show_topbar(
                 {
                     actions.push(UiAction::Back);
                 }
-                if nav_icon_button(ui, &p, "top_fwd", "Forward (Alt+Right)", IconKind::ArrowRight)
-                    .clicked()
+                if nav_icon_button(
+                    ui,
+                    &p,
+                    "top_fwd",
+                    "Forward (Alt+Right)",
+                    IconKind::ArrowRight,
+                )
+                .clicked()
                 {
                     actions.push(UiAction::Forward);
                 }
@@ -236,7 +249,9 @@ pub fn show_topbar(
                 }
 
                 // Compute right-side toolbar icons width accurately so the URL pill sits cleanly between left nav and right icons.
-                let active_dl = downloads.iter().any(|d| d.state == DownloadState::InProgress);
+                let active_dl = downloads
+                    .iter()
+                    .any(|d| d.state == DownloadState::InProgress);
                 let pinned_exts: Vec<&str> = config
                     .pinned_extensions
                     .iter()
@@ -297,18 +312,8 @@ pub fn show_topbar(
 
                 ui.allocate_ui(Vec2::new(url_w, url_h), |ui| {
                     show_url_bar(
-                        ui,
-                        state,
-                        config,
-                        adblock,
-                        bookmarks,
-                        history,
-                        &p,
-                        url_draft,
-                        focus_url,
-                        omnibox,
-                        anim,
-                        actions,
+                        ui, state, config, adblock, bookmarks, history, &p, url_draft, focus_url,
+                        omnibox, anim, actions,
                     );
                 });
 
@@ -390,12 +395,17 @@ pub fn show_topbar(
                             egui::pos2(dl_btn.rect.left() + 4.0, dl_btn.rect.bottom() - 3.5),
                             egui::Vec2::new(bar_w, 2.0),
                         );
-                        ui.painter().rect_filled(bar_bg, egui::CornerRadius::same(1), p.border_contrast);
+                        ui.painter().rect_filled(
+                            bar_bg,
+                            egui::CornerRadius::same(1),
+                            p.border_contrast,
+                        );
                         let bar_fg = egui::Rect::from_min_size(
                             bar_bg.min,
                             egui::Vec2::new(bar_w * frac, 2.0),
                         );
-                        ui.painter().rect_filled(bar_fg, egui::CornerRadius::same(1), p.accent);
+                        ui.painter()
+                            .rect_filled(bar_fg, egui::CornerRadius::same(1), p.accent);
                     } else if anim.downloads_unseen_done {
                         ui.painter().circle_filled(
                             egui::pos2(dl_btn.rect.right() - 5.0, dl_btn.rect.top() + 5.0),
@@ -434,8 +444,7 @@ pub fn show_topbar(
                         let info = crate::config::read_extension_manifest(ext_path);
                         let badge_col = extension_badge_color(&info.name);
                         let is_pop_open = anim.extension_popup_path.as_deref() == Some(*ext_path);
-                        let (br, bresp) =
-                            ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+                        let (br, bresp) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
                         if bresp.hovered() || is_pop_open {
                             ui.painter().rect_filled(
                                 br,
@@ -448,7 +457,14 @@ pub fn show_topbar(
                             );
                         }
                         let dot = Rect::from_center_size(br.center(), Vec2::splat(18.0));
-                        paint_extension_icon(ui, dot, &info, badge_col, CornerRadius::same(4), 10.0);
+                        paint_extension_icon(
+                            ui,
+                            dot,
+                            &info,
+                            badge_col,
+                            CornerRadius::same(4),
+                            10.0,
+                        );
                         let bresp = bresp.on_hover_text(&info.name);
                         if bresp.secondary_clicked() {
                             if crate::config::resolve_extension_click_action(
@@ -542,7 +558,8 @@ pub fn show_topbar(
                 let (bm_outer, _) =
                     ui.allocate_exact_size(Vec2::new(ui.available_width(), bm_h), Sense::hover());
                 if show_horiz_strip {
-                    ui.painter().rect_filled(bm_outer, CornerRadius::ZERO, toolbar_bg);
+                    ui.painter()
+                        .rect_filled(bm_outer, CornerRadius::ZERO, toolbar_bg);
                     ui.painter().line_segment(
                         [
                             pos2(bm_outer.left(), bm_outer.bottom() - 0.5),
@@ -576,7 +593,10 @@ pub fn show_topbar(
                 Id::unique("topbar_resize_line"),
             ))
             .line_segment(
-                [pos2(r.left() + 12.0, r.bottom().round()), pos2(r.right() - 12.0, r.bottom().round())],
+                [
+                    pos2(r.left() + 12.0, r.bottom().round()),
+                    pos2(r.right() - 12.0, r.bottom().round()),
+                ],
                 Stroke::new(2.0, p.accent),
             );
     }
@@ -600,26 +620,30 @@ pub fn show_topbar(
     );
 
     if let Some(ctx_menu) = anim.tab_context_menu.clone() {
-        show_tab_context_menu(
-            ui.ctx(),
-            state,
-            &p,
-            &ctx_menu,
-            anim,
-            actions,
-        );
+        show_tab_context_menu(ui.ctx(), state, &p, &ctx_menu, anim, actions);
     }
+    crate::ui::sidebar::show_tab_group_overlays(ui.ctx(), &p, anim);
 }
 
-fn ellipsize_text(ui: &Ui, text: &str, font: &FontId, color: Color32, max_w: f32) -> std::sync::Arc<egui::Galley> {
-    let full = ui.painter().layout_no_wrap(text.to_owned(), font.clone(), color);
+fn ellipsize_text(
+    ui: &Ui,
+    text: &str,
+    font: &FontId,
+    color: Color32,
+    max_w: f32,
+) -> std::sync::Arc<egui::Galley> {
+    let full = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font.clone(), color);
     if full.size().x <= max_w {
         return full;
     }
     let chars: Vec<char> = text.chars().collect();
     let mut lo = 0usize;
     let mut hi = chars.len();
-    let mut best = ui.painter().layout_no_wrap("…".to_owned(), font.clone(), color);
+    let mut best = ui
+        .painter()
+        .layout_no_wrap("…".to_owned(), font.clone(), color);
     while lo <= hi {
         let mid = (lo + hi) / 2;
         let mut s: String = chars[..mid].iter().collect();
@@ -654,10 +678,8 @@ fn show_horizontal_tab_strip(
     let ws = state.active_workspace();
     let active_tab = ws.active_tab;
     let count = ws.tab_ids.len().max(1) as f32;
-    let (strip_outer_rect, _) = ui.allocate_exact_size(
-        Vec2::new(ui.available_width(), tab_strip_h),
-        Sense::hover(),
-    );
+    let (strip_outer_rect, _) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), tab_strip_h), Sense::hover());
     let strip_rect = strip_outer_rect.shrink2(Vec2::new(8.0, 0.0));
     let show_ctrls =
         !is_fullscreen && config.window_controls_style != crate::config::WindowControlsStyle::None;
@@ -718,14 +740,65 @@ fn show_horizontal_tab_strip(
                     let mut drop_target: Option<(usize, f32, f32, f32)> = None;
                     let mut drag_from_idx: Option<usize> = None;
 
+                    anim.tab_groups.retain_mut(|g| {
+                        g.tab_ids.retain(|id| ws.tab_ids.contains(id));
+                        !g.tab_ids.is_empty()
+                    });
+                    let mut drawn_group_pills = std::collections::HashSet::<u64>::new();
+                    let mut toggle_group_id: Option<u64> = None;
+
                     for (idx, &tab_id) in ws.tab_ids.iter().enumerate() {
+                        let tab_group_info = anim
+                            .tab_groups
+                            .iter()
+                            .find(|g| g.tab_ids.contains(&tab_id))
+                            .map(|g| (g.id, g.name.clone(), g.color, g.collapsed, g.tab_ids.len()));
+                        let is_active = active_tab == Some(tab_id);
+                        if let Some((gid, ref gname, gcolor, gcollapsed, gcount)) = tab_group_info {
+                            if drawn_group_pills.insert(gid) {
+                                let gc = Color32::from_rgb(gcolor[0], gcolor[1], gcolor[2]);
+                                let pill_label = format!("{gname} ({gcount})");
+                                let pill_w =
+                                    (pill_label.len() as f32 * 6.8 + 18.0).clamp(52.0, 148.0);
+                                let (p_slot, p_resp) = ui.allocate_exact_size(
+                                    Vec2::new(pill_w, tab_strip_h),
+                                    Sense::click(),
+                                );
+                                let p_rect = Rect::from_center_size(
+                                    p_slot.center(),
+                                    Vec2::new(pill_w, 22.0),
+                                );
+                                ui.painter().rect_filled(p_rect, CornerRadius::same(11), gc);
+                                ui.painter().text(
+                                    p_rect.center(),
+                                    egui::Align2::CENTER_CENTER,
+                                    &pill_label,
+                                    FontId::proportional(11.0),
+                                    Color32::from_rgb(0x18, 0x16, 0x1C),
+                                );
+                                let p_resp = p_resp.on_hover_text(
+                                    "Click to collapse/expand · Right-click for group options",
+                                );
+                                if p_resp.clicked() {
+                                    toggle_group_id = Some(gid);
+                                } else if p_resp.secondary_clicked() {
+                                    let pos = ui
+                                        .input(|i| i.pointer.interact_pos())
+                                        .unwrap_or(p_rect.left_bottom());
+                                    anim.group_context_menu = Some((gid, pos));
+                                }
+                            }
+                            if gcollapsed && !is_active {
+                                continue;
+                            }
+                        }
+
                         if anim.dragging_tab == Some(tab_id) {
                             drag_from_idx = Some(idx);
                         }
                         let Some(tab) = state.tab(tab_id) else {
                             continue;
                         };
-                        let is_active = active_tab == Some(tab_id);
                         let next_is_active = ws
                             .tab_ids
                             .get(idx + 1)
@@ -733,9 +806,10 @@ fn show_horizontal_tab_strip(
 
                         let open_anim_id = Id::unique(("htab_open_anim", tab.id.0));
                         let now_tab_t = ui.ctx().input(|i| i.time);
-                        let (prev_open_t, prev_open_time) = ui
-                            .ctx()
-                            .data(|d| d.get_temp::<(f32, f64)>(open_anim_id).unwrap_or((0.25, now_tab_t)));
+                        let (prev_open_t, prev_open_time) = ui.ctx().data(|d| {
+                            d.get_temp::<(f32, f64)>(open_anim_id)
+                                .unwrap_or((0.25, now_tab_t))
+                        });
                         let dt_tab = (now_tab_t - prev_open_time).clamp(0.0, 0.05) as f32;
                         let (open_t, open_still_anim) =
                             crate::ui::step_anim_progress(prev_open_t, 1.0, dt_tab, 0.14);
@@ -794,13 +868,18 @@ fn show_horizontal_tab_strip(
                             crate::theme::scaled_radius(config.rounding_scale_px, 1.0)
                         };
 
-                        if is_active {
-                            let fill = lerp_color(p.surface_hover, p.surface_active, active_t);
+                        if is_active || anim.split_secondary_tab == Some(tab_id) {
+                            let is_sec = anim.split_secondary_tab == Some(tab_id);
+                            let fill = lerp_color(
+                                p.surface_hover,
+                                p.surface_active,
+                                active_t.max(if is_sec { 1.0 } else { 0.0 }),
+                            );
                             ui.painter().rect(
                                 rect,
                                 CornerRadius::same(tab_radius),
                                 fill,
-                                Stroke::new(1.0, p.border),
+                                Stroke::new(1.0, if is_sec { p.accent } else { p.border }),
                                 egui::StrokeKind::Inside,
                             );
                         } else if hover_t > 0.01 {
@@ -810,10 +889,21 @@ fn show_horizontal_tab_strip(
                                 lerp_color(Color32::TRANSPARENT, p.surface_hover, hover_t),
                             );
                         }
+                        if let Some((_gid, _, gcolor, _, _)) = tab_group_info {
+                            let gc = Color32::from_rgb(gcolor[0], gcolor[1], gcolor[2]);
+                            ui.painter().line_segment(
+                                [
+                                    pos2(rect.left() + 6.0, rect.bottom() - 1.5),
+                                    pos2(rect.right() - 6.0, rect.bottom() - 1.5),
+                                ],
+                                Stroke::new(2.0, gc),
+                            );
+                        }
 
-                        let prev_hovered_tab = ui
-                            .ctx()
-                            .data(|d| d.get_temp::<Option<TabId>>(Id::unique("htab_hovered_id")).flatten());
+                        let prev_hovered_tab = ui.ctx().data(|d| {
+                            d.get_temp::<Option<TabId>>(Id::unique("htab_hovered_id"))
+                                .flatten()
+                        });
                         let next_is_hovered = ws
                             .tab_ids
                             .get(idx + 1)
@@ -838,14 +928,19 @@ fn show_horizontal_tab_strip(
                             let half_h = 7.5;
                             let cy = rect.center().y;
                             ui.painter().line_segment(
-                                [pos2(sx, (cy - half_h).round()), pos2(sx, (cy + half_h).round())],
+                                [
+                                    pos2(sx, (cy - half_h).round()),
+                                    pos2(sx, (cy + half_h).round()),
+                                ],
                                 Stroke::new(1.0, p.border),
                             );
                         }
 
-                        let icon_center = pos2((rect.left() + 14.0).round(), visual_center_y.round());
+                        let icon_center =
+                            pos2((rect.left() + 14.0).round(), visual_center_y.round());
                         let mute_hit_rect = Rect::from_center_size(icon_center, Vec2::splat(18.0));
-                        let can_toggle_mute = tab.protection.playing_audio || tab.protection.is_muted;
+                        let can_toggle_mute =
+                            tab.protection.playing_audio || tab.protection.is_muted;
                         let mute_resp = if can_toggle_mute {
                             Some(ui.interact(
                                 mute_hit_rect,
@@ -858,7 +953,13 @@ fn show_horizontal_tab_strip(
                         let is_discarded = tab.lifecycle == TabLifecycle::Discarded;
                         let fallback_icon = internal_tab_icon(&tab.url);
                         if is_discarded {
-                            icons::paint_sized(ui.painter(), icon_center, fallback_icon, 14.0, p.text_discarded);
+                            icons::paint_sized(
+                                ui.painter(),
+                                icon_center,
+                                fallback_icon,
+                                14.0,
+                                p.text_discarded,
+                            );
                         } else if tab.protection.is_muted {
                             icons::paint(ui, icon_center, IconKind::VolumeOff, p.text_secondary);
                         } else if tab.protection.playing_audio {
@@ -874,7 +975,13 @@ fn show_horizontal_tab_strip(
                                     Color32::WHITE,
                                 );
                             } else {
-                                icons::paint_sized(ui.painter(), icon_center, fallback_icon, 14.0, p.text_secondary);
+                                icons::paint_sized(
+                                    ui.painter(),
+                                    icon_center,
+                                    fallback_icon,
+                                    14.0,
+                                    p.text_secondary,
+                                );
                             }
                         } else if parse_internal_url(&tab.url).is_none() {
                             let host = extract_host(&tab.url).unwrap_or_default();
@@ -893,7 +1000,13 @@ fn show_horizontal_tab_strip(
                                 icons::paint(ui, icon_center, fallback_icon, p.text_secondary);
                             }
                         } else {
-                            icons::paint_sized(ui.painter(), icon_center, fallback_icon, 14.0, p.text_secondary);
+                            icons::paint_sized(
+                                ui.painter(),
+                                icon_center,
+                                fallback_icon,
+                                14.0,
+                                p.text_secondary,
+                            );
                         }
 
                         let title_color = if is_discarded {
@@ -907,7 +1020,8 @@ fn show_horizontal_tab_strip(
                         let title_left = rect.left() + 28.0;
                         let max_title_w = (rect.right() - right_reserve - title_left).max(12.0);
                         let font = FontId::proportional(12.5);
-                        let galley = ellipsize_text(ui, &tab.title, &font, title_color, max_title_w);
+                        let galley =
+                            ellipsize_text(ui, &tab.title, &font, title_color, max_title_w);
                         let title_pos = pos2(
                             title_left.round(),
                             (visual_center_y - galley.size().y * 0.5).round(),
@@ -934,7 +1048,13 @@ fn show_horizontal_tab_strip(
                                 );
                             }
                             let x_col = lerp_color(p.text_secondary, p.danger, x_hov_t);
-                            icons::paint_sized(ui.painter(), close_rect.center(), IconKind::Close, 11.5, x_col);
+                            icons::paint_sized(
+                                ui.painter(),
+                                close_rect.center(),
+                                IconKind::Close,
+                                11.5,
+                                x_col,
+                            );
                         }
 
                         if show_close && close_resp.clicked() {
@@ -970,7 +1090,12 @@ fn show_horizontal_tab_strip(
                                     } else {
                                         (idx + 1, rect.right() + 1.0)
                                     };
-                                    drop_target = Some((tidx, lx, slot_rect.top() + 6.0, slot_rect.bottom() - 6.0));
+                                    drop_target = Some((
+                                        tidx,
+                                        lx,
+                                        slot_rect.top() + 6.0,
+                                        slot_rect.bottom() - 6.0,
+                                    ));
                                 }
                             }
                         }
@@ -994,50 +1119,77 @@ fn show_horizontal_tab_strip(
                                 anim.dragging_tab = None;
                             }
                         } else if ui.input(|i| i.pointer.primary_released()) {
-                            anim.dragging_tab = None;
+                            // Keep dragging_tab alive until viewport.rs checks Split View drop zones.
                         }
+                    }
+                    if let Some(gid) = toggle_group_id {
+                        crate::session::toggle_group_collapsed(&mut anim.tab_groups, gid);
                     }
                 });
             });
 
         // '+' button tucked right after the last tab, vertically centered with the tab row
-        let (plus_r, plus_resp) = ui.allocate_exact_size(Vec2::new(28.0, tab_strip_h), Sense::click());
+        let (plus_r, plus_resp) =
+            ui.allocate_exact_size(Vec2::new(28.0, tab_strip_h), Sense::click());
         let plus_center = pos2(plus_r.center().x.round(), strip_rect.center().y.round());
-        let plus_hov_t = ui.ctx().animate_bool_with_time(
-            Id::unique("htab_plus_hov"),
-            plus_resp.hovered(),
-            0.08,
-        );
-        if plus_hov_t > 0.01 {
+        let plus_hov_t =
+            ui.ctx()
+                .animate_bool_with_time(Id::unique("htab_plus_hov"), plus_resp.hovered(), 0.08);
+        let is_text_drop_plus = anim.dragging_text.is_some()
+            && ui
+                .ctx()
+                .pointer_latest_pos()
+                .is_some_and(|pt| plus_r.contains(pt));
+        if plus_hov_t > 0.01 || is_text_drop_plus {
             ui.painter().circle_filled(
                 plus_center,
                 12.0,
-                lerp_color(Color32::TRANSPARENT, p.surface_hover, plus_hov_t),
+                if is_text_drop_plus {
+                    Color32::from_rgba_unmultiplied(p.accent.r(), p.accent.g(), p.accent.b(), 64)
+                } else {
+                    lerp_color(Color32::TRANSPARENT, p.surface_hover, plus_hov_t)
+                },
             );
+            if is_text_drop_plus {
+                ui.painter()
+                    .circle_stroke(plus_center, 12.0, Stroke::new(1.5, p.accent));
+            }
+        }
+        if is_text_drop_plus && ui.input(|i| i.pointer.primary_released()) {
+            if let Some(txt) = anim.dragging_text.take() {
+                if let Some(url) =
+                    crate::session::classify_dropped_text_url(&txt, config.search_engine)
+                {
+                    actions.push(UiAction::OpenBookmarkBackground(url));
+                }
+            }
         }
         icons::paint_sized(
             ui.painter(),
             plus_center,
             IconKind::Plus,
             14.0,
-            lerp_color(p.text_secondary, p.text_primary, plus_hov_t),
+            if is_text_drop_plus {
+                p.accent
+            } else {
+                lerp_color(p.text_secondary, p.text_primary, plus_hov_t)
+            },
         );
         if plus_resp.on_hover_text("New Tab (Ctrl+T)").clicked() {
             actions.push(UiAction::NewTab);
         }
 
         // Draggable empty space up to right-aligned window controls
-        let right_ctrl_reserve = if show_ctrls && config.window_controls_position == WindowControlsPosition::Right {
-            config.window_controls_style.reserved_width() + 4.0
-        } else {
-            0.0
-        };
+        let right_ctrl_reserve =
+            if show_ctrls && config.window_controls_position == WindowControlsPosition::Right {
+                config.window_controls_style.reserved_width() + 4.0
+            } else {
+                0.0
+            };
         let drag_w = (ui.available_width() - right_ctrl_reserve).max(0.0);
         if drag_w > 4.0 {
-            let (_drag_rect, drag_resp) = ui.allocate_exact_size(
-                Vec2::new(drag_w, tab_strip_h),
-                Sense::click_and_drag(),
-            );
+            let (_drag_rect, drag_resp) =
+                ui.allocate_exact_size(Vec2::new(drag_w, tab_strip_h), Sense::click_and_drag());
             if drag_resp.drag_started_by(egui::PointerButton::Primary) {
                 actions.push(UiAction::DragWindow);
             }
@@ -1071,9 +1223,9 @@ pub(crate) fn extension_badge_color(name: &str) -> Color32 {
         Color32::from_rgb(0xEC, 0x48, 0x99),
         Color32::from_rgb(0x64, 0x74, 0x8B),
     ];
-    let hash = name
-        .bytes()
-        .fold(0usize, |acc, b| acc.wrapping_mul(31).wrapping_add(b as usize));
+    let hash = name.bytes().fold(0usize, |acc, b| {
+        acc.wrapping_mul(31).wrapping_add(b as usize)
+    });
     PALETTE[hash % PALETTE.len()]
 }
 
@@ -1150,9 +1302,12 @@ fn show_extensions_popover(
     fade: f32,
     actions: &mut Vec<UiAction>,
 ) {
-    let anchor = anim
-        .extensions_popover_anchor
-        .unwrap_or_else(|| Rect::from_min_size(pos2(ui.ctx().content_rect().right() - 180.0, 40.0), Vec2::splat(24.0)));
+    let anchor = anim.extensions_popover_anchor.unwrap_or_else(|| {
+        Rect::from_min_size(
+            pos2(ui.ctx().content_rect().right() - 180.0, 40.0),
+            Vec2::splat(24.0),
+        )
+    });
     let pop_w = 296.0;
     let pop_x = (anchor.right() - pop_w)
         .max(12.0)
@@ -1520,11 +1675,8 @@ fn show_extension_context_menu(
     let confirming = anim.extension_confirm_remove.as_deref() == Some(path.as_str());
     let menu_w = 212.0;
     let menu_h = if confirming { 166.0 } else { 142.0 };
-    let pos = crate::ui::clamp_popup_pos(
-        raw_pos,
-        Vec2::new(menu_w, menu_h),
-        ui.ctx().content_rect(),
-    );
+    let pos =
+        crate::ui::clamp_popup_pos(raw_pos, Vec2::new(menu_w, menu_h), ui.ctx().content_rect());
     let guard_id = Id::unique("guard_ext_context_menu");
 
     let area_resp = egui::Area::new(Id::unique("extension_context_menu"))
@@ -1547,7 +1699,11 @@ fn show_extension_context_menu(
                     let row = |ui: &mut Ui, label: &str, color: Color32, enabled: bool| -> bool {
                         let (r, resp) = ui.allocate_exact_size(
                             Vec2::new(ui.available_width(), 28.0),
-                            if enabled { Sense::click() } else { Sense::hover() },
+                            if enabled {
+                                Sense::click()
+                            } else {
+                                Sense::hover()
+                            },
                         );
                         if enabled && resp.hovered() {
                             ui.painter()
@@ -1595,12 +1751,13 @@ fn show_extension_context_menu(
                         anim.extension_confirm_remove = None;
                     }
                     ui.add_space(2.0);
-                    let (sep, _) = ui.allocate_exact_size(
-                        Vec2::new(ui.available_width(), 1.0),
-                        Sense::hover(),
-                    );
+                    let (sep, _) = ui
+                        .allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
                     ui.painter().line_segment(
-                        [pos2(sep.left(), sep.center().y), pos2(sep.right(), sep.center().y)],
+                        [
+                            pos2(sep.left(), sep.center().y),
+                            pos2(sep.right(), sep.center().y),
+                        ],
                         Stroke::new(1.0, p.border),
                     );
                     ui.add_space(2.0);
@@ -1669,10 +1826,7 @@ fn show_extension_popover_row(
     // Name (truncated cleanly)
     let mut display_name = info.name.clone();
     if display_name.chars().count() > 22 {
-        display_name = format!(
-            "{}...",
-            display_name.chars().take(19).collect::<String>()
-        );
+        display_name = format!("{}...", display_name.chars().take(19).collect::<String>());
     }
     let name_col = if is_disabled {
         p.text_discarded
@@ -1759,10 +1913,7 @@ fn show_extension_popover_row(
         anim.extensions_popover_open = false;
         anim.extensions_menu_for = None;
     } else if row_resp.clicked() && !pin_clicked && !more_clicked {
-        match crate::config::resolve_extension_click_action(
-            info.default_popup.is_some(),
-            false,
-        ) {
+        match crate::config::resolve_extension_click_action(info.default_popup.is_some(), false) {
             crate::config::ExtensionClickAction::OpenPopup => {
                 if let Some(popup_url) = info.popup_url() {
                     let anchor_pos = anim
@@ -1960,7 +2111,11 @@ fn show_downloads_popover(
                                             can_r.center(),
                                             IconKind::Close,
                                             13.0,
-                                            if can_resp.hovered() { p.danger } else { p.text_secondary },
+                                            if can_resp.hovered() {
+                                                p.danger
+                                            } else {
+                                                p.text_secondary
+                                            },
                                         );
                                         if can_resp.on_hover_text("Cancel").clicked() {
                                             actions.push(UiAction::DownloadCancel(dl.id));
@@ -1987,12 +2142,24 @@ fn show_downloads_popover(
                                         crate::ui::icons::paint_sized(
                                             ui.painter(),
                                             toggle_r.center(),
-                                            if dl.is_paused { IconKind::Play } else { IconKind::Pause },
+                                            if dl.is_paused {
+                                                IconKind::Play
+                                            } else {
+                                                IconKind::Pause
+                                            },
                                             13.0,
-                                            if toggle_resp.hovered() { p.text_primary } else { p.text_secondary },
+                                            if toggle_resp.hovered() {
+                                                p.text_primary
+                                            } else {
+                                                p.text_secondary
+                                            },
                                         );
                                         if toggle_resp
-                                            .on_hover_text(if dl.is_paused { "Resume" } else { "Pause" })
+                                            .on_hover_text(if dl.is_paused {
+                                                "Resume"
+                                            } else {
+                                                "Pause"
+                                            })
                                             .clicked()
                                         {
                                             actions.push(if dl.is_paused {
@@ -2048,7 +2215,10 @@ fn show_downloads_popover(
                                     if short_name.chars().count() > max_chars {
                                         short_name = format!(
                                             "{}...",
-                                            short_name.chars().take(max_chars - 3).collect::<String>()
+                                            short_name
+                                                .chars()
+                                                .take(max_chars - 3)
+                                                .collect::<String>()
                                         );
                                     }
                                     ui.painter().text(
@@ -2071,7 +2241,8 @@ fn show_downloads_popover(
                                         crate::ui::internal_pages::paint_download_progress_bar(
                                             ui, bar_r, dl, p,
                                         );
-                                        let meta = crate::ui::internal_pages::format_download_meta(dl);
+                                        let meta =
+                                            crate::ui::internal_pages::format_download_meta(dl);
                                         ui.painter().text(
                                             pos2(text_left, row_r.top() + 43.0),
                                             egui::Align2::LEFT_CENTER,
@@ -2111,10 +2282,12 @@ fn show_downloads_popover(
                         });
 
                     // Hairline divider
-                    let (sep, _) =
-                        ui.allocate_exact_size(Vec2::new(pop_w, 1.0), Sense::hover());
+                    let (sep, _) = ui.allocate_exact_size(Vec2::new(pop_w, 1.0), Sense::hover());
                     ui.painter().line_segment(
-                        [pos2(sep.left() + 14.0, sep.center().y), pos2(sep.right() - 14.0, sep.center().y)],
+                        [
+                            pos2(sep.left() + 14.0, sep.center().y),
+                            pos2(sep.right() - 14.0, sep.center().y),
+                        ],
                         Stroke::new(1.0, p.border),
                     );
 

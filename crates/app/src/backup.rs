@@ -53,7 +53,10 @@ mod tests {
     #[test]
     fn backup_bundle_roundtrip_and_wrong_password() {
         let dir = std::env::temp_dir();
-        let path = dir.join(format!("shizu-backup-test-{}.shizu-backup", std::process::id()));
+        let path = dir.join(format!(
+            "shizu-backup-test-{}.shizu-backup",
+            std::process::id()
+        ));
         let bundle = BackupBundle {
             version: 1,
             settings: UiConfig::default(),
