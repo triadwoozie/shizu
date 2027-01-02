@@ -345,7 +345,7 @@ pub fn show_internal_page(
         return;
     }
     if page == InternalPage::Welcome {
-        show_welcome_page(ui, config, p, actions);
+        show_welcome_page(ui, config, p, page_state, actions);
         return;
     }
     if page == InternalPage::Mods {
@@ -1458,8 +1458,14 @@ fn welcome_back_btn(ui: &mut Ui, p: &Palette) -> egui::Response {
     resp
 }
 
-/// Arc-inspired 3-step first-run onboarding page (`browser://welcome`).
-fn show_welcome_page(ui: &mut Ui, config: &UiConfig, p: &Palette, actions: &mut Vec<UiAction>) {
+/// First-run onboarding page (`shizu://welcome`).
+fn show_welcome_page(
+    ui: &mut Ui,
+    config: &UiConfig,
+    p: &Palette,
+    page_state: &mut InternalPageState,
+    actions: &mut Vec<UiAction>,
+) {
     use crate::config::{GradientTheme, SearchEngine};
 
     let step_id = Id::unique("shizu_welcome_step");
@@ -1511,13 +1517,13 @@ fn show_welcome_page(ui: &mut Ui, config: &UiConfig, p: &Palette, actions: &mut 
         12,
     );
 
-    // Evenly spaced animated step indicator dots at top-center (4 steps).
+    // Evenly spaced animated step indicator dots at top-center (5 steps).
     let dots_y = full_rect.top() + 28.0;
     let dot_gap = 8.0;
-    let mut dot_ts = [0.0f32; 4];
-    let mut dot_ws = [7.0f32; 4];
-    let mut total_w = dot_gap * 3.0;
-    for i in 0..4usize {
+    let mut dot_ts = [0.0f32; 5];
+    let mut dot_ws = [7.0f32; 5];
+    let mut total_w = dot_gap * 4.0;
+    for i in 0..5usize {
         let t = ui.ctx().animate_bool_with_time(
             Id::unique(("welcome_dot", i as u8)),
             i as u8 == step,
@@ -1528,7 +1534,7 @@ fn show_welcome_page(ui: &mut Ui, config: &UiConfig, p: &Palette, actions: &mut 
         total_w += dot_ws[i];
     }
     let mut cursor_x = full_rect.center().x - total_w * 0.5;
-    for i in 0..4usize {
+    for i in 0..5usize {
         let dot_rect = Rect::from_min_size(pos2(cursor_x, dots_y - 3.5), Vec2::new(dot_ws[i], 7.0));
         let c = Color32::from_rgba_unmultiplied(255, 255, 255, (115.0 + dot_ts[i] * 130.0) as u8);
         ui.painter().rect_filled(dot_rect, CornerRadius::same(4), c);
@@ -1967,12 +1973,225 @@ fn show_welcome_page(ui: &mut Ui, config: &UiConfig, p: &Palette, actions: &mut 
                     ui.add_space(10.0);
                 }
             });
-        } else {
+        } else if step == 3 {
+            if !page_state.detected_profiles_loaded {
+                page_state.detected_profiles = crate::importer::detect_browser_profiles();
+                page_state.detected_profiles_loaded = true;
+                if page_state.import_selected_idx >= page_state.detected_profiles.len() {
+                    page_state.import_selected_idx = 0;
+                }
+            }
+
             let mut left_ui = ui.new_child(egui::UiBuilder::new().max_rect(left_rect.shrink(34.0)));
             left_ui.with_layout(egui::Layout::top_down(Align::Min), |ui| {
                 if welcome_back_btn(ui, p).clicked() {
                     prev_step = step;
                     step = 2;
+                    changed_at = now;
+                }
+                ui.add_space(20.0);
+                ui.label(
+                    RichText::new("Bring your\ndata along.")
+                        .size(28.0)
+                        .strong()
+                        .color(Color32::WHITE),
+                );
+                ui.add_space(12.0);
+                ui.label(
+                    RichText::new("Pick a detected browser to import your bookmarks, history, open tabs, cookies, and logins in one click.")
+                        .size(13.0)
+                        .color(Color32::from_rgba_unmultiplied(255, 255, 255, 178)),
+                );
+                if !page_state.import_status.is_empty() {
+                    ui.add_space(14.0);
+                    ui.label(
+                        RichText::new(&page_state.import_status)
+                            .size(11.5)
+                            .color(accent_ring),
+                    );
+                }
+                ui.with_layout(egui::Layout::bottom_up(Align::Center), |ui| {
+                    let btn_label = if page_state.import_status.is_empty() {
+                        "Skip"
+                    } else {
+                        "Next"
+                    };
+                    if welcome_primary_btn(ui, "welcome_import_next_btn", btn_label, 42.0, accent_btn, accent_btn_hover).clicked() {
+                        prev_step = step;
+                        step = 4;
+                        changed_at = now;
+                    }
+                });
+            });
+
+            let mut right_ui =
+                ui.new_child(egui::UiBuilder::new().max_rect(right_rect.shrink(34.0)));
+            right_ui.with_layout(egui::Layout::top_down(Align::Min), |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("Detected browsers")
+                            .size(13.0)
+                            .strong()
+                            .color(Color32::WHITE),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new("Rescan")
+                                        .size(11.5)
+                                        .color(Color32::from_rgba_unmultiplied(255, 255, 255, 200)),
+                                )
+                                .fill(Color32::from_rgba_unmultiplied(255, 255, 255, 18))
+                                .corner_radius(CornerRadius::same(7)),
+                            )
+                            .clicked()
+                        {
+                            actions.push(UiAction::RefreshBrowserProfiles);
+                        }
+                    });
+                });
+                ui.add_space(10.0);
+
+                if page_state.detected_profiles.is_empty() {
+                    ui.label(
+                        RichText::new("No Firefox, Zen, Helium, or Chromium profiles were found on this machine.")
+                            .size(12.5)
+                            .color(Color32::from_rgba_unmultiplied(255, 255, 255, 165)),
+                    );
+                } else {
+                    egui::ScrollArea::vertical()
+                        .id_salt(Id::unique("welcome_import_profiles"))
+                        .max_height(185.0)
+                        .show(ui, |ui| {
+                            for (idx, prof) in page_state.detected_profiles.iter().enumerate() {
+                                let selected = page_state.import_selected_idx == idx;
+                                let (row_rect, resp) = ui.allocate_exact_size(
+                                    Vec2::new(ui.available_width(), 48.0),
+                                    Sense::click(),
+                                );
+                                let sel_t = ui.ctx().animate_bool_with_time(
+                                    Id::unique(("welcome_prof_sel", idx)),
+                                    selected,
+                                    0.15,
+                                );
+                                let fill = lerp_color(
+                                    Color32::from_rgba_unmultiplied(255, 255, 255, 10),
+                                    Color32::from_rgba_unmultiplied(0x2E, 0x4E, 0x72, 92),
+                                    sel_t,
+                                );
+                                let stroke_col = lerp_color(
+                                    Color32::from_rgba_unmultiplied(255, 255, 255, 20),
+                                    accent_ring,
+                                    sel_t,
+                                );
+                                ui.painter().rect(
+                                    row_rect,
+                                    CornerRadius::same(10),
+                                    fill,
+                                    Stroke::new(1.0 + 0.5 * sel_t, stroke_col),
+                                    StrokeKind::Inside,
+                                );
+                                let radio_c = pos2(row_rect.left() + 20.0, row_rect.center().y);
+                                ui.painter().circle_stroke(
+                                    radio_c,
+                                    7.5,
+                                    Stroke::new(
+                                        1.5,
+                                        lerp_color(
+                                            Color32::from_rgba_unmultiplied(255, 255, 255, 110),
+                                            accent_ring,
+                                            sel_t,
+                                        ),
+                                    ),
+                                );
+                                if sel_t > 0.02 {
+                                    ui.painter()
+                                        .circle_filled(radio_c, 4.2 * sel_t, accent_ring);
+                                }
+                                ui.painter().text(
+                                    pos2(row_rect.left() + 38.0, row_rect.center().y),
+                                    Align2::LEFT_CENTER,
+                                    prof.display_label(),
+                                    FontId::proportional(13.5),
+                                    Color32::WHITE,
+                                );
+                                if resp.clicked() {
+                                    page_state.import_selected_idx = idx;
+                                }
+                                ui.add_space(6.0);
+                            }
+                        });
+
+                    ui.add_space(12.0);
+                    ui.label(
+                        RichText::new("What to import")
+                            .size(12.5)
+                            .strong()
+                            .color(Color32::WHITE),
+                    );
+                    ui.add_space(6.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(14.0, 6.0);
+                        ui.checkbox(
+                            &mut page_state.import_bookmarks,
+                            RichText::new("Bookmarks").color(Color32::WHITE),
+                        );
+                        ui.checkbox(
+                            &mut page_state.import_history,
+                            RichText::new("History").color(Color32::WHITE),
+                        );
+                        ui.checkbox(
+                            &mut page_state.import_tabs,
+                            RichText::new("Open tabs").color(Color32::WHITE),
+                        );
+                        ui.checkbox(
+                            &mut page_state.import_cookies,
+                            RichText::new("Cookies").color(Color32::WHITE),
+                        );
+                        ui.checkbox(
+                            &mut page_state.import_passwords,
+                            RichText::new("Logins").color(Color32::WHITE),
+                        );
+                    });
+
+                    ui.add_space(16.0);
+                    let any = page_state.import_bookmarks
+                        || page_state.import_history
+                        || page_state.import_tabs
+                        || page_state.import_cookies
+                        || page_state.import_passwords;
+                    if ui
+                        .add_enabled_ui(any, |ui| {
+                            welcome_primary_btn(
+                                ui,
+                                "welcome_do_import_btn",
+                                "Import selected",
+                                38.0,
+                                accent_btn,
+                                accent_btn_hover,
+                            )
+                        })
+                        .inner
+                        .clicked()
+                    {
+                        actions.push(UiAction::ImportFromBrowser {
+                            profile_idx: page_state.import_selected_idx,
+                            bookmarks: page_state.import_bookmarks,
+                            history: page_state.import_history,
+                            tabs: page_state.import_tabs,
+                            cookies: page_state.import_cookies,
+                            passwords: page_state.import_passwords,
+                        });
+                    }
+                }
+            });
+        } else {
+            let mut left_ui = ui.new_child(egui::UiBuilder::new().max_rect(left_rect.shrink(34.0)));
+            left_ui.with_layout(egui::Layout::top_down(Align::Min), |ui| {
+                if welcome_back_btn(ui, p).clicked() {
+                    prev_step = step;
+                    step = 3;
                     changed_at = now;
                 }
                 ui.add_space(20.0);

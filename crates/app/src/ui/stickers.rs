@@ -88,7 +88,7 @@ pub fn paint_stickers_backdrop(ctx: &egui::Context, config: &UiConfig, viewport_
     let painter = ctx.layer_painter(egui::LayerId::background());
     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
 
-    for sticker in &config.stickers {
+    for (idx, sticker) in config.stickers.iter().enumerate() {
         let Some(tex) = load_sticker_texture(ctx, &sticker.path) else {
             continue;
         };
@@ -98,7 +98,7 @@ pub fn paint_stickers_backdrop(ctx: &egui::Context, config: &UiConfig, viewport_
         }
         let draw_w = (sticker.width_px as f32).clamp(24.0, 4096.0);
         let draw_h = draw_w * (th as f32 / tw as f32);
-        let center = sticker_center(sticker, bounds);
+        let center = sticker_center(ctx, idx, sticker, bounds);
         let img_rect = Rect::from_center_size(center, Vec2::new(draw_w, draw_h));
         let alpha = ((sticker.opacity_pct.clamp(10, 100) as f32 / 100.0) * 255.0).round() as u8;
         let tint = Color32::from_rgba_unmultiplied(255, 255, 255, alpha);
@@ -140,7 +140,7 @@ pub fn show_stickers_edit_overlay(
         }
         let draw_w = (sticker.width_px as f32).clamp(24.0, 4096.0);
         let draw_h = draw_w * (th as f32 / tw as f32);
-        let center = sticker_center(sticker, bounds);
+        let center = sticker_center(ctx, idx, sticker, bounds);
         let img_rect = Rect::from_center_size(center, Vec2::new(draw_w, draw_h));
 
         Area::new(Id::unique(("sticker_edit_box", idx)))
@@ -310,17 +310,52 @@ pub fn show_stickers_edit_overlay(
         });
 }
 
-fn sticker_center(sticker: &ChromeSticker, bounds: Rect) -> egui::Pos2 {
-    let cx = match sticker.x_offset_px {
-        Some(off) if sticker.right_anchored => bounds.right() - off as f32,
-        Some(off) => bounds.left() + off as f32,
-        None => bounds.left() + bounds.width() * (sticker.x_milli as f32 / 1000.0),
+fn sticker_center(
+    ctx: &egui::Context,
+    idx: usize,
+    sticker: &ChromeSticker,
+    bounds: Rect,
+) -> egui::Pos2 {
+    if let (Some(ox), Some(oy)) = (sticker.x_offset_px, sticker.y_offset_px) {
+        let cx = if sticker.right_anchored {
+            bounds.right() - ox as f32
+        } else {
+            bounds.left() + ox as f32
+        };
+        return pos2(cx, bounds.top() + oy as f32);
+    }
+
+    // Legacy stickers saved before pixel offsets existed: lock them to their initial
+    // pixel offset from the nearest horizontal edge and top edge on first draw so they
+    // never drift when the window is resized or tiled.
+    let cache_id = Id::unique((
+        "sticker_legacy_anchor",
+        idx,
+        &sticker.path,
+        sticker.x_milli,
+        sticker.y_milli,
+    ));
+    let (right_anchored, ox, oy) = ctx
+        .data(|d| d.get_temp::<(bool, f32, f32)>(cache_id))
+        .unwrap_or_else(|| {
+            let init_cx = bounds.left() + bounds.width() * (sticker.x_milli as f32 / 1000.0);
+            let init_cy = bounds.top() + bounds.height() * (sticker.y_milli as f32 / 1000.0);
+            let right = sticker.x_milli >= 500;
+            let off_x = if right {
+                bounds.right() - init_cx
+            } else {
+                init_cx - bounds.left()
+            };
+            let off_y = init_cy - bounds.top();
+            ctx.data_mut(|d| d.insert_temp(cache_id, (right, off_x, off_y)));
+            (right, off_x, off_y)
+        });
+    let cx = if right_anchored {
+        bounds.right() - ox
+    } else {
+        bounds.left() + ox
     };
-    let cy = match sticker.y_offset_px {
-        Some(off) => bounds.top() + off as f32,
-        None => bounds.top() + bounds.height() * (sticker.y_milli as f32 / 1000.0),
-    };
-    pos2(cx, cy)
+    pos2(cx, bounds.top() + oy)
 }
 
 fn write_sticker_center(next: &mut ChromeSticker, center: egui::Pos2, bounds: Rect) {
