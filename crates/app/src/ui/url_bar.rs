@@ -128,7 +128,13 @@ pub fn show_url_bar(
         focus_t,
     );
 
-    let pill_height = crate::theme::LayoutMetrics::for_density(config.ui_density).url_pill_height;
+    let default_h = crate::theme::LayoutMetrics::for_density(config.ui_density).url_pill_height;
+    let avail_h = ui.available_height();
+    let pill_height = if avail_h > 18.0 && avail_h < default_h + 16.0 {
+        avail_h.clamp(22.0, 50.0)
+    } else {
+        default_h
+    };
     let (pill_rect, pill_resp) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), pill_height), Sense::click());
 

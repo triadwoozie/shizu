@@ -1609,6 +1609,10 @@ impl BrowserApp {
                         }
                     }
                 }
+                UiAction::ToggleLayoutLock => {
+                    self.config.layout_locked = !self.config.layout_locked;
+                    save_settings(&self.config);
+                }
                 UiAction::ToggleSidebar => {
                     self.config.sidebar_collapsed = !self.config.sidebar_collapsed;
                     save_settings(&self.config);

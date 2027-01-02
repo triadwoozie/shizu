@@ -139,7 +139,7 @@ pub fn show_sidebar(
 
     // Adjustable drag-to-resize handle on right edge of vertical tab rail
     // (drag left past 170px to snap-collapse into icon-only mode; drag right when collapsed to reopen).
-    {
+    if !config.layout_locked {
         let r = panel_resp.response.rect;
         let handle_rect = Rect::from_min_max(
             pos2(r.right(), r.top() + 8.0),
@@ -1147,7 +1147,7 @@ pub fn show_vertical_tab_rail(
 
     // Adjustable drag-to-resize handle on right edge of vertical tab rail
     // (drag left past 170px to snap-collapse into icon-only mode; drag right when collapsed to reopen).
-    {
+    if !config.layout_locked {
         let r = panel_resp.response.rect;
         let handle_rect = Rect::from_min_max(
             pos2(r.right(), r.top() + 8.0),
@@ -2894,7 +2894,7 @@ pub(crate) fn morphing_menu_button(
         let r = 1.35 + 0.25 * hover_t;
         for dy in [-spread, 0.0, spread] {
             ui.painter()
-                .circle_filled(pos2(c.x.round(), (c.y + dy).round()), r, col);
+                .circle_filled(pos2(c.x, c.y + dy), r, col);
         }
     } else {
         let arm = 4.5 * ((open_t - 0.5) * 2.0);

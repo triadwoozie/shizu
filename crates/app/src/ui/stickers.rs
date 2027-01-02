@@ -96,7 +96,18 @@ pub fn paint_stickers_backdrop(ctx: &egui::Context, config: &UiConfig, viewport_
         if tw == 0 || th == 0 {
             continue;
         }
-        let draw_w = (sticker.width_px as f32).clamp(24.0, 4096.0);
+        let base_w = (sticker.width_px as f32).clamp(24.0, 4096.0);
+        // Scale stickers proportionally relative to the window width where they were placed
+        // so resizing/tiling the window keeps their visual proportions and prevents overlap.
+        let ref_w_id = Id::unique(("sticker_ref_win_w", idx, &sticker.path));
+        let ref_w = ctx
+            .data(|d| d.get_temp::<f32>(ref_w_id))
+            .unwrap_or_else(|| {
+                ctx.data_mut(|d| d.insert_temp(ref_w_id, bounds.width()));
+                bounds.width()
+            });
+        let win_scale = (bounds.width() / ref_w.max(1.0)).clamp(0.35, 2.5);
+        let draw_w = (base_w * win_scale).clamp(24.0, 4096.0);
         let draw_h = draw_w * (th as f32 / tw as f32);
         let center = sticker_center(ctx, idx, sticker, bounds);
         let img_rect = Rect::from_center_size(center, Vec2::new(draw_w, draw_h));
@@ -138,7 +149,18 @@ pub fn show_stickers_edit_overlay(
         if tw == 0 || th == 0 {
             continue;
         }
-        let draw_w = (sticker.width_px as f32).clamp(24.0, 4096.0);
+        let base_w = (sticker.width_px as f32).clamp(24.0, 4096.0);
+        // Scale stickers proportionally relative to the window width where they were placed
+        // so resizing/tiling the window keeps their visual proportions and prevents overlap.
+        let ref_w_id = Id::unique(("sticker_ref_win_w", idx, &sticker.path));
+        let ref_w = ctx
+            .data(|d| d.get_temp::<f32>(ref_w_id))
+            .unwrap_or_else(|| {
+                ctx.data_mut(|d| d.insert_temp(ref_w_id, bounds.width()));
+                bounds.width()
+            });
+        let win_scale = (bounds.width() / ref_w.max(1.0)).clamp(0.35, 2.5);
+        let draw_w = (base_w * win_scale).clamp(24.0, 4096.0);
         let draw_h = draw_w * (th as f32 / tw as f32);
         let center = sticker_center(ctx, idx, sticker, bounds);
         let img_rect = Rect::from_center_size(center, Vec2::new(draw_w, draw_h));

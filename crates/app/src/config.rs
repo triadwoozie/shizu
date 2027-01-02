@@ -1444,6 +1444,8 @@ pub struct UiConfig {
     pub restore_session: bool,
     pub sidebar_collapsed: bool,
     pub sidebar_width_px: u16,
+    #[serde(default)]
+    pub layout_locked: bool,
     pub adblock_enabled: bool,
     pub cosmetic_filtering: bool,
     pub do_not_track: bool,
@@ -1532,6 +1534,7 @@ impl Default for UiConfig {
             restore_session: true,
             sidebar_collapsed: false,
             sidebar_width_px: 224,
+            layout_locked: false,
             adblock_enabled: true,
             cosmetic_filtering: true,
             do_not_track: false,

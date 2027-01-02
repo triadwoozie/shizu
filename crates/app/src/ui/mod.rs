@@ -315,6 +315,7 @@ pub enum UiAction {
     Forward,
     Reload,
     ToggleSidebar,
+    ToggleLayoutLock,
     SetSidebarWidth(u16),
     NavigateUrl(String),
     ActivateEssential(usize),
