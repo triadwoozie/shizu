@@ -63,6 +63,12 @@ pub fn show_sidebar(
         ui.ctx()
             .animate_value_with_time(Id::unique("sidebar_width_anim"), target_width, 0.22)
     };
+    ui.ctx().data_mut(|d| {
+        d.insert_temp(
+            Id::unique("sidebar_width_anim_active"),
+            (width - target_width).abs() > 0.5,
+        );
+    });
     let is_collapsed_visual =
         width < (metrics.sidebar_collapsed_width + SIDEBAR_EXPANDED_WIDTH) * 0.5;
 
@@ -432,6 +438,12 @@ pub fn show_vertical_tab_rail(
         ui.ctx()
             .animate_value_with_time(Id::unique("vrail_width_anim"), target_width, 0.22)
     };
+    ui.ctx().data_mut(|d| {
+        d.insert_temp(
+            Id::unique("sidebar_width_anim_active"),
+            (width - target_width).abs() > 0.5,
+        );
+    });
     let is_collapsed_visual = width < 100.0;
 
     let frame = Frame::new()
@@ -759,7 +771,8 @@ pub fn show_vertical_tab_rail(
                 ui.add_space(4.0);
             }
 
-            let scroll_h = (ui.available_height() - FOOTER_HEIGHT - 6.0).max(40.0);
+            let media_h = media_controller_reserved_height(ui.ctx(), state);
+            let scroll_h = (ui.available_height() - FOOTER_HEIGHT - media_h - 6.0).max(40.0);
             ui.allocate_ui(Vec2::new(ui.available_width(), scroll_h), |ui| {
                 ScrollArea::vertical()
                     .id_salt(Id::unique("vrail_tabs_scroll"))
@@ -1322,7 +1335,8 @@ fn show_expanded_sidebar(
     ui.add_space(4.0);
 
     // 5. Scrollable vertical tab rows + "+ New Tab" below tabs + closing shrink/fade animations
-    let scroll_height = (ui.available_height() - FOOTER_HEIGHT - 6.0).max(40.0);
+    let media_h = media_controller_reserved_height(ui.ctx(), state);
+    let scroll_height = (ui.available_height() - FOOTER_HEIGHT - media_h - 6.0).max(40.0);
     ui.allocate_ui(Vec2::new(ui.available_width(), scroll_height), |ui| {
         ScrollArea::vertical()
             .id_salt(Id::unique("tab_list_scroll"))
@@ -1410,6 +1424,26 @@ fn show_expanded_sidebar(
     show_media_controller(ui, state, p, favicons, favicon_urls, actions);
     ui.add_space(2.0);
     show_sidebar_footer(ui, state, downloads, p, menu_open, anim, actions);
+}
+
+const MEDIA_CTRL_RESERVE_H: f32 = 100.0;
+
+fn media_controller_reserved_height(ctx: &egui::Context, state: &BrowserState) -> f32 {
+    let dismissed_id = Id::unique("media_ctrl_dismissed_tab");
+    let dismissed_tab = ctx.data(|d| d.get_temp::<Option<u64>>(dismissed_id).flatten());
+    let has_media = state.workspaces().any(|ws| {
+        ws.tab_ids.iter().any(|&tid| {
+            state.tab(tid).is_some_and(|t| {
+                (t.protection.playing_audio || t.protection.is_muted)
+                    && dismissed_tab != Some(tid.0)
+            })
+        })
+    });
+    if has_media {
+        MEDIA_CTRL_RESERVE_H
+    } else {
+        0.0
+    }
 }
 
 fn show_media_controller(

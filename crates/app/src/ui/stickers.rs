@@ -195,6 +195,7 @@ pub fn show_stickers_edit_overlay(
                     ui.ctx().set_cursor_icon(egui::CursorIcon::Move);
                 }
 
+                let resize_anchor_id = Id::unique(("sticker_resize_anchor", idx));
                 let mut next = sticker.clone();
                 if move_resp.hovered() || resize_resp.hovered() {
                     let scroll = ui.input(|i| i.smooth_scroll_delta.y);
@@ -202,8 +203,12 @@ pub fn show_stickers_edit_overlay(
                         let new_w = (draw_w + scroll * 3.0).clamp(24.0, 4096.0);
                         let new_h = new_w * aspect;
                         // Keep top-left corner pinned while zooming with scroll wheel.
-                        let ncx = img_rect.left() + new_w * 0.5;
-                        let ncy = img_rect.top() + new_h * 0.5;
+                        let anchor = ui
+                            .ctx()
+                            .data(|d| d.get_temp::<egui::Pos2>(resize_anchor_id))
+                            .unwrap_or(img_rect.min);
+                        let ncx = anchor.x + new_w * 0.5;
+                        let ncy = anchor.y + new_h * 0.5;
                         next.width_px = new_w.round() as u16;
                         next.x_milli = (((ncx - bounds.left()) / bounds.width()) * 1000.0)
                             .clamp(0.0, 1000.0)
@@ -218,7 +223,15 @@ pub fn show_stickers_edit_overlay(
                         });
                     }
                 }
+                if resize_resp.drag_started() {
+                    ui.ctx()
+                        .data_mut(|d| d.insert_temp(resize_anchor_id, img_rect.min));
+                }
                 if resize_resp.dragged() {
+                    let anchor = ui
+                        .ctx()
+                        .data(|d| d.get_temp::<egui::Pos2>(resize_anchor_id))
+                        .unwrap_or(img_rect.min);
                     let d = resize_resp.drag_delta();
                     let delta = if d.x.abs() >= d.y.abs() {
                         d.x
@@ -227,9 +240,9 @@ pub fn show_stickers_edit_overlay(
                     };
                     let new_w = (draw_w + delta).clamp(24.0, 4096.0);
                     let new_h = new_w * aspect;
-                    // Anchor resize cleanly at top-left so the sticker grows/shrinks in place.
-                    let ncx = img_rect.left() + new_w * 0.5;
-                    let ncy = img_rect.top() + new_h * 0.5;
+                    // Anchor resize cleanly at the captured top-left corner so rounding never drifts.
+                    let ncx = anchor.x + new_w * 0.5;
+                    let ncy = anchor.y + new_h * 0.5;
                     next.width_px = new_w.round() as u16;
                     next.x_milli = (((ncx - bounds.left()) / bounds.width()) * 1000.0)
                         .clamp(0.0, 1000.0)
@@ -243,6 +256,8 @@ pub fn show_stickers_edit_overlay(
                         persist: false,
                     });
                 } else if move_resp.dragged() {
+                    ui.ctx()
+                        .data_mut(|d| d.remove::<egui::Pos2>(resize_anchor_id));
                     let d = move_resp.drag_delta();
                     let ncx = (cx + d.x).clamp(bounds.left(), bounds.right());
                     let ncy = (cy + d.y).clamp(bounds.top(), bounds.bottom());
@@ -258,6 +273,8 @@ pub fn show_stickers_edit_overlay(
                         persist: false,
                     });
                 } else if move_resp.drag_stopped() || resize_resp.drag_stopped() {
+                    ui.ctx()
+                        .data_mut(|d| d.remove::<egui::Pos2>(resize_anchor_id));
                     dirty_save = true;
                 }
             });

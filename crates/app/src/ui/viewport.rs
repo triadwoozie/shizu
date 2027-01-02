@@ -264,19 +264,7 @@ pub fn show_viewport(
                             card_radius.nw as f32,
                         );
                     }
-                    if fade_alpha > 0.005 {
-                        let a = (fade_alpha * 110.0).clamp(0.0, 110.0).round() as u8;
-                        painter.rect_filled(
-                            frame_rect,
-                            card_radius,
-                            Color32::from_rgba_unmultiplied(
-                                p.viewport_bg.r(),
-                                p.viewport_bg.g(),
-                                p.viewport_bg.b(),
-                                a,
-                            ),
-                        );
-                    }
+                    let _ = fade_alpha;
                 }
                 if !is_fullscreen && config.tab_layout != crate::config::TabLayout::HorizontalTopBar
                 {

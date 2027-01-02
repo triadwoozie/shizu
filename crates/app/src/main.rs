@@ -5163,13 +5163,17 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
                     }
                     // Keep the cached texture pinned during sidebar drag/animation; for normal
                     // window resizes, throttle CEF updates to ~30Hz so resizing stays snappy and never blanks out.
-                    let pin_active = sidebar_anim || is_resizing;
+                    let width_anim_active = self.egui_ctx.data(|d| {
+                        d.get_temp::<bool>(Id::unique("sidebar_width_anim_active"))
+                            .unwrap_or(false)
+                    });
+                    let pin_active = sidebar_anim || is_resizing || width_anim_active;
                     self.egui_ctx.data_mut(|d| {
                         d.insert_temp(Id::unique("viewport_resize_pin"), pin_active);
                     });
                     if let Some((rw, rh, rscale)) = self.cef_resize.poll(
                         (w, h, scale),
-                        sidebar_anim || is_resizing,
+                        pin_active,
                         now,
                         Duration::from_millis(32),
                     ) {
