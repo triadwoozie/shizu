@@ -1806,13 +1806,15 @@ fn show_tab_row(
         .with_clip_rect(title_clip)
         .galley(title_pos, galley, title_color);
 
-    if close_fade > 0.01 {
+    let show_close_icon = is_active || close_fade > 0.01;
+    if show_close_icon {
+        let alpha = if is_active { 1.0 } else { close_fade };
         let base_x = if close_resp.hovered() {
             p.danger
         } else {
             p.text_secondary
         };
-        let x_color = lerp_color(Color32::TRANSPARENT, base_x, close_fade);
+        let x_color = lerp_color(Color32::TRANSPARENT, base_x, alpha);
         icons::paint_sized(ui.painter(), close_rect.center(), IconKind::Close, 13.0, x_color);
     }
 
@@ -2020,7 +2022,7 @@ pub(crate) fn show_browser_menu(
                     let layout_label = match tab_layout {
                         TabLayout::VerticalSidebar => "Top bar + vertical tabs",
                         TabLayout::TopbarWithVerticalTabs => "Horizontal tab strip",
-                        TabLayout::HorizontalTopBar => "Zen sidebar (vertical)",
+                        TabLayout::HorizontalTopBar => "Vertical Sidebar",
                     };
                     if menu_row(ui, p, layout_label, "").clicked() {
                         actions.push(UiAction::ToggleTabLayout);

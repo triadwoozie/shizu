@@ -325,7 +325,7 @@ impl Default for CustomGradient {
 /// Tab bar layout mode.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TabLayout {
-    /// Zen-inspired unified vertical left sidebar (no topbar).
+    /// Unified vertical left sidebar (no topbar).
     VerticalSidebar,
     /// Full-width pill topbar with slim vertical tab rail underneath.
     #[default]
@@ -338,7 +338,7 @@ impl TabLayout {
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::VerticalSidebar => "Zen sidebar (vertical)",
+            Self::VerticalSidebar => "Vertical Sidebar",
             Self::TopbarWithVerticalTabs => "Top bar + vertical tabs",
             Self::HorizontalTopBar => "Top bar + horizontal tabs",
         }

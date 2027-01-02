@@ -440,6 +440,26 @@ pub fn suggest_endpoint_url(engine: SearchEngine, query: &str) -> String {
     }
 }
 
+/// Pure helper determining whether the omnibox suggestion dropdown should be open.
+/// Programmatic focus on a new tab keeps the dropdown closed until the user types a
+/// non-empty query or explicitly clicks the URL bar.
+#[must_use]
+pub fn should_open_omnibox_dropdown(
+    autocomplete_enabled: bool,
+    explicit_click: bool,
+    typed_changed: bool,
+    query_non_empty: bool,
+    currently_open: bool,
+) -> bool {
+    if !autocomplete_enabled {
+        return false;
+    }
+    if explicit_click || (typed_changed && query_non_empty) {
+        return true;
+    }
+    currently_open
+}
+
 impl OmniboxState {
     pub fn reset(&mut self) {
         self.open = false;

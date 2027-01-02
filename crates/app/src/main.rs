@@ -255,6 +255,7 @@ struct BrowserApp {
     cert_error: Option<CertErrorPopup>,
     auth_prompt: Option<AuthPromptPopup>,
     crashed_tabs: HashMap<TabId, String>,
+    private_tabs: std::collections::HashSet<TabId>,
     credentials: Vec<storage::SavedCredential>,
     vault_password: Option<zeroize::Zeroizing<String>>,
     vault_unlocked_at: Option<Instant>,
@@ -278,6 +279,8 @@ struct BrowserApp {
     webview_cursor: CursorIcon,
     #[cfg_attr(not(feature = "cef"), allow(dead_code))]
     mouse_coalescer: MouseMoveCoalescer,
+    #[cfg_attr(not(feature = "cef"), allow(dead_code))]
+    swipe_nav: SwipeNavState,
     frame_stats: Option<FrameStats>,
     screenshot_out: Option<PathBuf>,
     screenshot_delay_ms: u64,
@@ -632,6 +635,7 @@ impl BrowserApp {
             cert_error: None,
             auth_prompt: None,
             crashed_tabs: HashMap::new(),
+            private_tabs: std::collections::HashSet::new(),
             credentials: {
                 let cred_path = storage::profile_data_dir().join("credentials.json");
                 let raw = std::fs::read_to_string(&cred_path).unwrap_or_default();
@@ -673,6 +677,7 @@ impl BrowserApp {
             pointer_locked: false,
             webview_cursor: CursorIcon::Default,
             mouse_coalescer: MouseMoveCoalescer::default(),
+            swipe_nav: SwipeNavState::default(),
             frame_stats: if std::env::var("SHIZU_FRAME_STATS").as_deref() == Ok("1") {
                 Some(FrameStats::new())
             } else {
@@ -1082,6 +1087,9 @@ impl BrowserApp {
         let mut internal_navs = Vec::new();
         let mut popup_urls = Vec::new();
         if let Some(cef) = &self.cef_host {
+            for (crash_tab_id, reason) in cef.take_crashes() {
+                self.crashed_tabs.insert(crash_tab_id, reason);
+            }
             for (page_host, w, h, rgba) in cef.take_favicon_bitmaps() {
                 self.favicons
                     .store_rgba(&self.egui_ctx, &page_host, w, h, &rgba);
@@ -1300,7 +1308,11 @@ impl BrowserApp {
     }
 
     fn record_history(&mut self, title: &str, url: &str) {
-        if url.is_empty() || parse_internal_url(url).is_some() {
+        let is_private = self
+            .state
+            .active_tab_id()
+            .is_some_and(|id| self.private_tabs.contains(&id));
+        if !session::should_record_history_entry(is_private, url) {
             return;
         }
         if self.history.last().is_some_and(|h| h.url == url) {
@@ -1511,6 +1523,13 @@ impl BrowserApp {
                     self.focus_url_bar();
                 }
                 UiAction::ActivateTab(tab_id) => {
+                    if self.pointer_locked {
+                        self.release_pointer_lock(true);
+                    }
+                    #[cfg(feature = "cef")]
+                    if let Some(cef) = &self.cef_host {
+                        cef.close_extension_popup_if_unfocused();
+                    }
                     self.state.activate_tab(tab_id);
                     self.sync_url_draft();
                     self.activate_cef_for_current_tab();
@@ -1533,6 +1552,8 @@ impl BrowserApp {
                     if let Some(cef) = &self.cef_host {
                         cef.discard_tab(tab_id);
                     }
+                    self.private_tabs.remove(&tab_id);
+                    self.crashed_tabs.remove(&tab_id);
                     self.state.close_tab(tab_id);
                     if let Some(host) = closing_host {
                         let forget = self.config.shields_for_host(&host).forget_on_close;
@@ -2816,12 +2837,12 @@ impl BrowserApp {
                 }
                 UiAction::CopySavedCredentialUsername(idx) => {
                     if let Some(c) = self.credentials.get(idx) {
-                        self.egui_ctx.copy_text(c.username.clone());
+                        copy_text_reliable(&self.egui_ctx, &c.username);
                     }
                 }
                 UiAction::CopySavedCredentialPassword(idx) => {
                     if let Some(c) = self.credentials.get(idx) {
-                        self.egui_ctx.copy_text(c.password.clone());
+                        copy_text_reliable(&self.egui_ctx, &c.password);
                     }
                 }
                 UiAction::AddCustomAdblockRule(rule) => {
@@ -3152,7 +3173,16 @@ impl BrowserApp {
     }
 
     fn persist_session(&self) {
-        save_session(&snapshot_from_state(&self.state, self.config.restore_session));
+        let mut snap = snapshot_from_state(&self.state, self.config.restore_session);
+        if !self.private_tabs.is_empty() {
+            let private_urls: std::collections::HashSet<String> = self
+                .private_tabs
+                .iter()
+                .filter_map(|&id| self.state.tab(id).map(|t| t.url.clone()))
+                .collect();
+            session::strip_private_tabs_from_snapshot(&mut snap, &private_urls);
+        }
+        save_session(&snap);
     }
 
     fn persist_session_on_exit(&self) {
@@ -3212,6 +3242,7 @@ impl BrowserApp {
     fn focus_url_bar(&mut self) {
         self.focus_url = true;
         self.webview_focused = false;
+        self.omnibox.reset();
         #[cfg(feature = "cef")]
         if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id()) {
             cef.set_focus(tab_id, false);
@@ -3287,10 +3318,15 @@ impl BrowserApp {
 
         #[cfg(feature = "cef")]
         {
+            let is_private = self.private_tabs.contains(&tab_id);
             let (was_already_active, cached) = if let Some(cef) = &self.cef_host {
                 let already = cef.is_active_tab(tab_id);
                 let c = cef.set_active_tab(Some(tab_id));
-                cef.ensure_tab(tab_id, &url);
+                if is_private {
+                    cef.ensure_private_tab(tab_id, &url);
+                } else {
+                    cef.ensure_tab(tab_id, &url);
+                }
                 (already, c)
             } else {
                 (false, None)
@@ -3339,6 +3375,28 @@ impl BrowserApp {
 
         if ctrl {
             match &event.logical_key {
+                Key::Character(c) if c.eq_ignore_ascii_case("n") && shift => {
+                    if event.repeat {
+                        return true;
+                    }
+                    let ws = self.state.active_workspace_id();
+                    if let Some(tid) = self.state.open_tab(ws, "[Private] New Tab", "", true) {
+                        self.private_tabs.insert(tid);
+                        self.sync_url_draft();
+                        self.activate_cef_for_current_tab();
+                        self.focus_url_bar();
+                    }
+                    return true;
+                }
+                Key::Character(c) if c.eq_ignore_ascii_case("n") => {
+                    if event.repeat {
+                        return true;
+                    }
+                    if let Ok(exe) = std::env::current_exe() {
+                        let _ = std::process::Command::new(exe).spawn();
+                    }
+                    return true;
+                }
                 Key::Character(c) if c.eq_ignore_ascii_case("t") && shift => {
                     if event.repeat {
                         return true;
@@ -3521,6 +3579,23 @@ impl BrowserApp {
 
         if alt {
             match &event.logical_key {
+                Key::Character(c) if c.len() == 1 && ('1'..='9').contains(&c.chars().next().unwrap()) => {
+                    if event.repeat {
+                        return true;
+                    }
+                    let digit = c.chars().next().unwrap().to_digit(10).unwrap() as usize;
+                    let ids = &self.state.active_workspace().tab_ids;
+                    if !ids.is_empty() {
+                        let idx = if digit == 9 {
+                            ids.len() - 1
+                        } else {
+                            (digit - 1).min(ids.len() - 1)
+                        };
+                        let id = ids[idx];
+                        self.apply_actions(vec![UiAction::ActivateTab(id)]);
+                        return true;
+                    }
+                }
                 Key::Character(c) if c.eq_ignore_ascii_case("d") => {
                     self.focus_url_bar();
                     return true;
@@ -3733,6 +3808,13 @@ impl BrowserApp {
                         if let Some(w) = &self.window {
                             w.request_redraw();
                         }
+                    } else if let Some(nav_back) = self.swipe_nav.feed(dx, dy, Instant::now()) {
+                        let action = if nav_back {
+                            UiAction::Back
+                        } else {
+                            UiAction::Forward
+                        };
+                        self.apply_actions(vec![action]);
                     } else {
                         cef.send_mouse_wheel(tab_id, vx, vy, dx, dy, mods);
                     }
@@ -4718,6 +4800,7 @@ pub(crate) fn copy_text_reliable(ctx: &egui::Context, text: &str) {
         std::thread::spawn(move || {
             let mut spawned = if has_wayland {
                 Command::new("wl-copy")
+                    .args(["--type", "text/plain;charset=utf-8"])
                     .stdin(Stdio::piped())
                     .stdout(Stdio::null())
                     .stderr(Stdio::null())
@@ -4742,6 +4825,60 @@ pub(crate) fn copy_text_reliable(ctx: &egui::Context, text: &str) {
                 let _ = child.wait();
             }
         });
+    }
+}
+
+/// Detects horizontal two-finger touchpad back/forward swipes with threshold & cooldown
+/// so normal horizontal page scrolling is never disrupted.
+#[cfg_attr(not(feature = "cef"), allow(dead_code))]
+#[derive(Default, Debug)]
+pub(crate) struct SwipeNavState {
+    accum_x: f32,
+    last_event: Option<Instant>,
+    cooldown_until: Option<Instant>,
+}
+
+#[cfg_attr(not(feature = "cef"), allow(dead_code))]
+impl SwipeNavState {
+    const THRESHOLD: f32 = 160.0;
+    const COOLDOWN: Duration = Duration::from_millis(450);
+    const RESET_GAP: Duration = Duration::from_millis(180);
+
+    /// Returns `Some(true)` for Back (swipe right / positive `dx`), `Some(false)` for Forward
+    /// (swipe left / negative `dx`), or `None` when below threshold / cooling down.
+    pub(crate) fn feed(&mut self, dx: i32, dy: i32, now: Instant) -> Option<bool> {
+        if self.cooldown_until.is_some_and(|until| now < until) {
+            return None;
+        }
+        // Only track predominantly horizontal gestures.
+        if dx == 0 || (dy.abs() as f32) > (dx.abs() as f32) * 0.6 {
+            if self
+                .last_event
+                .is_some_and(|t| now.duration_since(t) > Self::RESET_GAP)
+            {
+                self.accum_x = 0.0;
+            }
+            return None;
+        }
+        if self
+            .last_event
+            .is_some_and(|t| now.duration_since(t) > Self::RESET_GAP)
+        {
+            self.accum_x = 0.0;
+        }
+        self.last_event = Some(now);
+        self.accum_x += dx as f32;
+        if self.accum_x >= Self::THRESHOLD {
+            self.accum_x = 0.0;
+            self.cooldown_until = Some(now + Self::COOLDOWN);
+            Some(true)
+        } else if self.accum_x <= -Self::THRESHOLD {
+            self.accum_x = 0.0;
+            self.cooldown_until = Some(now + Self::COOLDOWN);
+            Some(false)
+        } else {
+            None
+        }
     }
 }
 
@@ -4845,11 +4982,29 @@ pub(crate) fn should_forget_host_on_close(
     })
 }
 
+fn install_panic_hook() {
+    std::panic::set_hook(Box::new(|info| {
+        let bt = std::backtrace::Backtrace::force_capture();
+        let line = format!("[shizu-panic] {info}\n{bt}\n");
+        eprint!("{line}");
+        let log_path = storage::profile_data_dir().join("crash.log");
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log_path)
+        {
+            use std::io::Write;
+            let _ = f.write_all(line.as_bytes());
+        }
+    }));
+}
+
 fn main() {
     #[cfg(feature = "cef")]
     if let Some(exit_code) = cef_host::try_execute_subprocess() {
         std::process::exit(exit_code);
     }
+    install_panic_hook();
 
     #[cfg(unix)]
     {

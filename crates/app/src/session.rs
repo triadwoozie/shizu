@@ -311,6 +311,34 @@ pub(crate) fn restore_state_from_snapshot(snap: SessionSnapshot) -> BrowserState
     state
 }
 
+/// Returns `false` for private tabs or empty/internal URLs so they are excluded from history.
+#[must_use]
+pub(crate) fn should_record_history_entry(is_private: bool, url: &str) -> bool {
+    !is_private && !url.trim().is_empty() && parse_internal_url(url).is_none()
+}
+
+/// Removes private/incognito tab URLs from a `SessionSnapshot` so they are never persisted
+/// to `session.json` or crash recovery.
+pub(crate) fn strip_private_tabs_from_snapshot(
+    snap: &mut SessionSnapshot,
+    private_urls: &std::collections::HashSet<String>,
+) {
+    if private_urls.is_empty() {
+        return;
+    }
+    for ws in &mut snap.workspaces {
+        ws.tabs.retain(|t| !private_urls.contains(&t.url));
+        if ws.tabs.is_empty() {
+            ws.active_tab_index = None;
+        } else if ws
+            .active_tab_index
+            .is_some_and(|i| i >= ws.tabs.len())
+        {
+            ws.active_tab_index = Some(ws.tabs.len() - 1);
+        }
+    }
+}
+
 pub(crate) fn clean_initial_state() -> BrowserState {
     let mut state = BrowserState::new("Workspace 1");
     let ws = state.active_workspace_id();

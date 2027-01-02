@@ -1008,6 +1008,85 @@ fn mouse_move_coalescer_and_pointer_lock_cursor_suppression() {
     );
 }
 
+#[test]
+fn omnibox_dropdown_stays_closed_on_new_tab_focus() {
+    use crate::autocomplete::should_open_omnibox_dropdown;
+
+    // Programmatic focus on a new tab: closed.
+    assert!(!should_open_omnibox_dropdown(true, false, false, false, false));
+    // Typing a non-empty query opens it.
+    assert!(should_open_omnibox_dropdown(true, false, true, true, false));
+    // Explicit click opens it even when empty.
+    assert!(should_open_omnibox_dropdown(true, true, false, false, false));
+    // Disabled autocomplete never opens it.
+    assert!(!should_open_omnibox_dropdown(false, true, true, true, true));
+}
+
+#[test]
+fn swipe_nav_threshold_cooldown_and_vertical_sidebar_label() {
+    use crate::config::TabLayout;
+    use crate::SwipeNavState;
+    use std::time::{Duration, Instant};
+
+    let t0 = Instant::now();
+    let mut sw = SwipeNavState::default();
+    // Mostly vertical scroll ignored.
+    assert_eq!(sw.feed(100, 120, t0), None);
+    // Below threshold accumulates.
+    assert_eq!(sw.feed(90, 0, t0 + Duration::from_millis(10)), None);
+    // Crossing positive threshold triggers Back.
+    assert_eq!(sw.feed(90, 0, t0 + Duration::from_millis(20)), Some(true));
+    // Cooldown suppresses immediate second trigger.
+    assert_eq!(sw.feed(-250, 0, t0 + Duration::from_millis(100)), None);
+    // After cooldown, negative swipe triggers Forward.
+    assert_eq!(sw.feed(-200, 0, t0 + Duration::from_millis(600)), Some(false));
+
+    assert_eq!(TabLayout::VerticalSidebar.label(), "Vertical Sidebar");
+    let back: TabLayout = serde_json::from_str("\"VerticalSidebar\"").expect("backcompat deserialize");
+    assert_eq!(back, TabLayout::VerticalSidebar);
+}
+
+#[test]
+fn private_tabs_excluded_from_history_and_session_snapshot() {
+    use crate::session::{should_record_history_entry, strip_private_tabs_from_snapshot};
+    use crate::storage::{SessionSnapshot, SessionTab, SessionWorkspace};
+    use std::collections::HashSet;
+
+    assert!(!should_record_history_entry(true, "https://secret.example"));
+    assert!(!should_record_history_entry(false, "browser://settings"));
+    assert!(should_record_history_entry(false, "https://public.example"));
+
+    let mut snap = SessionSnapshot {
+        workspaces: vec![SessionWorkspace {
+            name: "Main".to_owned(),
+            tabs: vec![
+                SessionTab {
+                    title: "Public".to_owned(),
+                    url: "https://public.example".to_owned(),
+                    protected: false,
+                },
+                SessionTab {
+                    title: "[Private] Secret".to_owned(),
+                    url: "https://secret.example".to_owned(),
+                    protected: false,
+                },
+            ],
+            active_tab_index: Some(1),
+            exempt_from_discard: false,
+        }],
+        active_workspace_index: 0,
+        essentials: Vec::new(),
+        restore_on_startup: true,
+        clean_exit: true,
+    };
+    let mut priv_set = HashSet::new();
+    priv_set.insert("https://secret.example".to_owned());
+    strip_private_tabs_from_snapshot(&mut snap, &priv_set);
+    assert_eq!(snap.workspaces[0].tabs.len(), 1);
+    assert_eq!(snap.workspaces[0].tabs[0].url, "https://public.example");
+    assert_eq!(snap.workspaces[0].active_tab_index, Some(0));
+}
+
 #[cfg(feature = "cef")]
 #[test]
 fn dirty_rect_coalescing_merges_and_collapses_over_60_percent() {

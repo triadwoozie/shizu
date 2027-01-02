@@ -190,11 +190,12 @@ pub fn show_url_bar(
     } else {
         0.016
     };
-    let omni_target = if (has_focus || keep_open_for_click) && config.autocomplete_enabled {
-        1.0
-    } else {
-        0.0
-    };
+    let omni_target =
+        if omnibox.open && (has_focus || keep_open_for_click) && config.autocomplete_enabled {
+            1.0
+        } else {
+            0.0
+        };
     let (omni_open_t, omni_still_anim) =
         crate::ui::step_anim_progress(prev_omni_t, omni_target, dt_omni, 0.13);
     ui.ctx()
@@ -360,7 +361,7 @@ pub fn show_url_bar(
         };
         icons::paint_sized(ui.painter(), copy_rect.center(), IconKind::Copy, 15.0, copy_col);
         if cr.on_hover_text("Copy URL").clicked() {
-            ui.ctx().copy_text(active_url.to_owned());
+            crate::copy_text_reliable(ui.ctx(), active_url);
         }
     }
 
@@ -542,9 +543,6 @@ pub fn show_url_bar(
     let _ = dropdown_rect;
 
     if has_focus || keep_open_for_click {
-        if has_focus {
-            omnibox.open = config.autocomplete_enabled;
-        }
         let prev_typed_len = omnibox.last_typed_query.chars().count();
         let typed_before_autofill = url_draft.clone();
         let suggest_query = if omnibox.last_typed_query.is_empty() {
@@ -552,7 +550,7 @@ pub fn show_url_bar(
         } else {
             omnibox.last_typed_query.clone()
         };
-        if has_focus && config.autocomplete_enabled {
+        if has_focus && config.autocomplete_enabled && omnibox.open {
             omnibox.update(
                 ui.ctx(),
                 &suggest_query,
@@ -612,6 +610,21 @@ pub fn show_url_bar(
             .text_color(p.text_primary)
             .desired_width(text_rect.width())
             .show(&mut child);
+
+        if has_focus {
+            let explicit_click = output.response.clicked();
+            let typed_changed = output.response.changed();
+            omnibox.open = crate::autocomplete::should_open_omnibox_dropdown(
+                config.autocomplete_enabled,
+                explicit_click,
+                typed_changed,
+                !url_draft.trim().is_empty(),
+                omnibox.open,
+            );
+            if ui.input(|i| i.key_pressed(Key::Escape)) {
+                omnibox.open = false;
+            }
+        }
 
         let backspace_or_del =
             ui.input(|i| i.key_pressed(Key::Backspace) || i.key_pressed(Key::Delete));

@@ -36,7 +36,7 @@ pub const MOD_CATALOG: &[ModEntry] = &[
     },
     ModEntry {
         id: "compact-rail",
-        name: "Compact Zen Rail",
+        name: "Compact Vertical Rail",
         category: "Appearance",
         author: "Shizu Core",
         description: "Tightens sidebar width (192px) and switches density to compact.",

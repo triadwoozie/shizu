@@ -185,6 +185,7 @@ struct CefShared {
     pending_downloads: Vec<DownloadEntry>,
     download_callbacks: HashMap<u32, DownloadItemCallback>,
     pending_popups: Vec<(String, bool)>,
+    pending_crashes: Vec<(TabId, String)>,
     pending_favicon_bitmaps: Vec<(String, u32, u32, Vec<u8>)>,
     pending_permissions: Vec<PendingPermissionRequest>,
     dismissed_permissions: Vec<u64>,
@@ -373,6 +374,16 @@ wrap_app! {
                     cmd.append_switch_with_value(
                         Some(&CefString::from("enable-features")),
                         Some(&CefString::from(features.as_str())),
+                    );
+                }
+                if std::env::var("SHIZU_CRASH_DEBUG").as_deref() == Ok("1") {
+                    cmd.append_switch_with_value(
+                        Some(&CefString::from("enable-logging")),
+                        Some(&CefString::from("stderr")),
+                    );
+                    cmd.append_switch_with_value(
+                        Some(&CefString::from("v")),
+                        Some(&CefString::from("1")),
                     );
                 }
                 if _process_type.is_none() {
@@ -1626,6 +1637,51 @@ wrap_request_handler! {
             }
         }
 
+        fn on_render_process_terminated(
+            &self,
+            browser: Option<&mut Browser>,
+            status: TerminationStatus,
+            error_code: i32,
+            error_string: Option<&CefString>,
+        ) {
+            let status_label = match status {
+                TerminationStatus::ABNORMAL_TERMINATION => "ABNORMAL_TERMINATION",
+                TerminationStatus::PROCESS_WAS_KILLED => "PROCESS_WAS_KILLED",
+                TerminationStatus::PROCESS_CRASHED => "PROCESS_CRASHED",
+                TerminationStatus::PROCESS_OOM => "PROCESS_OOM",
+                TerminationStatus::LAUNCH_FAILED => "LAUNCH_FAILED",
+                _ => "UNKNOWN_TERMINATION",
+            };
+            let url = browser
+                .and_then(|b| b.main_frame())
+                .map(|f| CefString::from(&f.url()).to_string())
+                .unwrap_or_default();
+            let err_msg = error_string
+                .map(|s| s.to_string())
+                .unwrap_or_default();
+            let reason = format!(
+                "Renderer terminated ({status_label}, code {error_code}){}{}",
+                if err_msg.is_empty() { "" } else { ": " },
+                err_msg
+            );
+            let line = format!("[shizu-crash] tab={:?} url={url} {reason}\n", self.tab_id);
+            eprint!("{line}");
+            let log_path = crate::storage::profile_data_dir().join("crash.log");
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(log_path)
+            {
+                use std::io::Write;
+                let _ = f.write_all(line.as_bytes());
+            }
+            {
+                let mut guard = self.shared.inner.lock().unwrap();
+                guard.pending_crashes.push((self.tab_id, reason));
+            }
+            self.shared.notify_if_active(self.tab_id);
+        }
+
         fn resource_request_handler(
             &self,
             _browser: Option<&mut Browser>,
@@ -2772,6 +2828,16 @@ impl CefHost {
 
     /// Ensures a live CEF browser exists for `tab_id` when `url` is non-empty.
     pub fn ensure_tab(&self, tab_id: TabId, url: &str) {
+        self.ensure_tab_with_privacy(tab_id, url, false);
+    }
+
+    /// Ensures a live private (incognito) CEF browser backed by an isolated in-memory
+    /// `RequestContext` (empty `cache_path`, no persistent cookies or storage).
+    pub fn ensure_private_tab(&self, tab_id: TabId, url: &str) {
+        self.ensure_tab_with_privacy(tab_id, url, true);
+    }
+
+    fn ensure_tab_with_privacy(&self, tab_id: TabId, url: &str, private: bool) {
         if url.is_empty() {
             return;
         }
@@ -2817,13 +2883,24 @@ impl CefHost {
         };
 
         let url_str = CefString::from(url);
+        let mut req_ctx = if private {
+            let ctx_settings = RequestContextSettings {
+                size: std::mem::size_of::<RequestContextSettings>(),
+                cache_path: CefString::from(""),
+                persist_session_cookies: 0,
+                ..Default::default()
+            };
+            request_context_create_context(Some(&ctx_settings), None)
+        } else {
+            None
+        };
         let created = browser_host_create_browser(
             Some(&window_info),
             Some(&mut client),
             Some(&url_str),
             Some(&browser_settings),
             None,
-            None,
+            req_ctx.as_mut(),
         );
         if created == 0 {
             self.shared.inner.lock().unwrap().tabs.remove(&tab_id);
@@ -3433,6 +3510,11 @@ impl CefHost {
     pub fn take_popups(&self) -> Vec<(String, bool)> {
         let mut guard = self.shared.inner.lock().unwrap();
         std::mem::take(&mut guard.pending_popups)
+    }
+
+    pub fn take_crashes(&self) -> Vec<(TabId, String)> {
+        let mut guard = self.shared.inner.lock().unwrap();
+        std::mem::take(&mut guard.pending_crashes)
     }
 
     pub fn take_favicon_bitmaps(&self) -> Vec<(String, u32, u32, Vec<u8>)> {
