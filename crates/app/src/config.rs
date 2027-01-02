@@ -1387,6 +1387,14 @@ pub fn clamp_ui_scale(scale: f32) -> f32 {
     }
 }
 
+fn default_window_width() -> u32 {
+    1280
+}
+
+fn default_window_height() -> u32 {
+    800
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UiConfig {
@@ -1450,6 +1458,14 @@ pub struct UiConfig {
     pub sidebar_width_px: u16,
     #[serde(default)]
     pub layout_locked: bool,
+    #[serde(default)]
+    pub window_maximized: bool,
+    #[serde(default)]
+    pub window_fullscreen: bool,
+    #[serde(default = "default_window_width")]
+    pub window_width: u32,
+    #[serde(default = "default_window_height")]
+    pub window_height: u32,
     pub adblock_enabled: bool,
     pub cosmetic_filtering: bool,
     pub do_not_track: bool,
@@ -1539,6 +1555,10 @@ impl Default for UiConfig {
             sidebar_collapsed: false,
             sidebar_width_px: 224,
             layout_locked: false,
+            window_maximized: false,
+            window_fullscreen: false,
+            window_width: 1280,
+            window_height: 800,
             adblock_enabled: true,
             cosmetic_filtering: true,
             do_not_track: false,

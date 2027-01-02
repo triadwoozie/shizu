@@ -3776,6 +3776,19 @@ impl BrowserApp {
         if !should_use_session_persistence(self.is_incognito, self.custom_cache_dir.is_some()) {
             return;
         }
+        if let Some(window) = &self.window {
+            let mut cfg = self.config.clone();
+            cfg.window_fullscreen = window.fullscreen().is_some();
+            cfg.window_maximized = window.is_maximized();
+            if !cfg.window_fullscreen && !cfg.window_maximized {
+                let logical = window.inner_size().to_logical::<f64>(window.scale_factor());
+                if logical.width >= 320.0 && logical.height >= 240.0 {
+                    cfg.window_width = logical.width.round() as u32;
+                    cfg.window_height = logical.height.round() as u32;
+                }
+            }
+            save_settings(&cfg);
+        }
         // When exiting normally via closing the last tab, preserve the last closed tab so
         // the next launch can restore it via Ctrl+Shift+T.
         if self.state.tabs().next().is_none() {
@@ -4601,7 +4614,10 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
             .with_window_icon(load_shizu_window_icon())
             .with_decorations(false)
             .with_transparent(self.config.window_blur)
-            .with_inner_size(LogicalSize::new(1280.0, 800.0));
+            .with_inner_size(LogicalSize::new(
+                self.config.window_width.max(320) as f64,
+                self.config.window_height.max(240) as f64,
+            ));
         #[cfg(target_os = "linux")]
         {
             use egui_winit::winit::platform::wayland::WindowAttributesExtWayland;
@@ -4613,6 +4629,11 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
                 .create_window(attrs)
                 .expect("failed to create winit window"),
         );
+        if self.config.window_fullscreen {
+            window.set_fullscreen(Some(Fullscreen::Borderless(None)));
+        } else if self.config.window_maximized {
+            window.set_maximized(true);
+        }
 
         pollster::block_on(
             self.painter
