@@ -311,6 +311,8 @@ pub enum UiAction {
     ExportSession,
     ImportSession,
     NewTab,
+    NewWindow,
+    NewIncognitoWindow,
     ReopenClosedTab,
     ActivateTab(TabId),
     CloseTab(TabId),

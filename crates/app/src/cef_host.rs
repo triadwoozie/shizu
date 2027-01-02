@@ -2759,15 +2759,38 @@ pub fn try_execute_subprocess() -> Option<i32> {
     }
 }
 
+/// Resolves the CEF `root_cache_path` / `cache_path` for a launch and whether
+/// it is an ephemeral directory that should be removed on shutdown.
+#[must_use]
+pub fn cef_cache_dir_for_launch(
+    is_incognito: bool,
+    custom_cache_dir: Option<&std::path::Path>,
+    pid: u32,
+) -> (PathBuf, bool) {
+    if is_incognito {
+        return (
+            std::env::temp_dir().join(format!("shizu-incognito-{pid}")),
+            true,
+        );
+    }
+    if let Some(dir) = custom_cache_dir {
+        return (dir.to_path_buf(), true);
+    }
+    (persistent_profile_dir(), false)
+}
+
 /// Manages the CEF runtime and per-tab OSR browser instances.
 pub struct CefHost {
     shared: SharedState,
     adblock: Arc<AdblockEngine>,
+    cleanup_cache_dir: Option<PathBuf>,
 }
 
 impl CefHost {
     /// Initializes CEF in OSR (`windowless_rendering_enabled`) + `Alloy` style
-    /// with a persistent XDG profile directory.
+    /// with a persistent XDG profile directory (or an ephemeral directory for
+    /// incognito / secondary windows so `SingletonLock` does not collide).
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         adblock: Arc<AdblockEngine>,
         proxy: EventLoopProxy<AppEvent>,
@@ -2775,8 +2798,11 @@ impl CefHost {
         height: u32,
         scale_factor: f32,
         dmabuf_enabled: bool,
+        is_incognito: bool,
+        custom_cache_dir: Option<&std::path::Path>,
     ) -> Result<Self, String> {
-        let profile_dir = persistent_profile_dir();
+        let (profile_dir, should_cleanup) =
+            cef_cache_dir_for_launch(is_incognito, custom_cache_dir, std::process::id());
         if let Err(err) = std::fs::create_dir_all(&profile_dir) {
             return Err(format!(
                 "failed to create CEF profile dir {}: {err}",
@@ -2796,7 +2822,7 @@ impl CefHost {
             windowless_rendering_enabled: 1,
             multi_threaded_message_loop: 1,
             no_sandbox: i32::from(allow_no_sandbox),
-            persist_session_cookies: 1,
+            persist_session_cookies: i32::from(!is_incognito),
             root_cache_path: CefString::from(profile_str.as_str()),
             cache_path: CefString::from(profile_str.as_str()),
             ..Default::default()
@@ -2809,6 +2835,9 @@ impl CefHost {
             std::ptr::null_mut(),
         );
         if ok == 0 {
+            if should_cleanup {
+                let _ = std::fs::remove_dir_all(&profile_dir);
+            }
             return Err("cef::initialize failed".to_owned());
         }
 
@@ -2823,7 +2852,11 @@ impl CefHost {
             proxy,
         };
 
-        Ok(Self { shared, adblock })
+        Ok(Self {
+            shared,
+            adblock,
+            cleanup_cache_dir: should_cleanup.then_some(profile_dir),
+        })
     }
 
     /// Ensures a live CEF browser exists for `tab_id` when `url` is non-empty.
@@ -2839,6 +2872,10 @@ impl CefHost {
 
     fn ensure_tab_with_privacy(&self, tab_id: TabId, url: &str, private: bool) {
         if url.is_empty() {
+            return;
+        }
+        // Avoid passing chrome://newtab/ to an off-the-record/incognito profile.
+        if private && url.trim().to_ascii_lowercase().starts_with("chrome://newtab") {
             return;
         }
         {
@@ -3769,6 +3806,9 @@ impl CefHost {
             }
         }
         shutdown();
+        if let Some(dir) = self.cleanup_cache_dir {
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 }
 

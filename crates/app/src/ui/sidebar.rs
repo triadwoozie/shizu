@@ -1953,6 +1953,14 @@ pub(crate) fn show_browser_menu(
                         actions.push(UiAction::NewTab);
                         *menu_open = false;
                     }
+                    if menu_row(ui, p, "New Window", "Ctrl+N").clicked() {
+                        actions.push(UiAction::NewWindow);
+                        *menu_open = false;
+                    }
+                    if menu_row(ui, p, "New Incognito Window", "Ctrl+Shift+N").clicked() {
+                        actions.push(UiAction::NewIncognitoWindow);
+                        *menu_open = false;
+                    }
                     if menu_row(ui, p, "Reopen Closed Tab", "Ctrl+Shift+T").clicked() {
                         actions.push(UiAction::ReopenClosedTab);
                         *menu_open = false;

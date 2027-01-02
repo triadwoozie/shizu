@@ -1087,6 +1087,85 @@ fn private_tabs_excluded_from_history_and_session_snapshot() {
     assert_eq!(snap.workspaces[0].active_tab_index, Some(0));
 }
 
+#[test]
+fn incognito_flag_swallowed_shortcut_and_external_monitor_popup_bounds() {
+    use crate::{compute_extension_popup_bounds, has_incognito_flag, is_swallowed_cef_shortcut};
+
+    assert!(has_incognito_flag(&["--incognito".to_owned()]));
+    assert!(!has_incognito_flag(&["--open-menu".to_owned()]));
+
+    // Ctrl+N (VK_N = 0x4E) must never leak to CEF.
+    assert!(is_swallowed_cef_shortcut(true, 0x4E));
+    assert!(!is_swallowed_cef_shortcut(false, 0x4E));
+    assert!(!is_swallowed_cef_shortcut(true, 0x43));
+
+    // Parent window on external monitor at (1920, 0), size 1920x1080.
+    let (x, y, w, h) = compute_extension_popup_bounds(
+        (1100, 44),
+        (1920, 0),
+        (1920, 0),
+        (1920, 1080),
+        (360, 400),
+        1.0,
+    );
+    assert!(x >= 1928 && x + w <= 3832, "popup x={x} w={w} escaped external monitor");
+    assert!(y >= 8 && y + h <= 1072, "popup y={y} h={h} escaped external monitor");
+}
+
+#[cfg(feature = "cef")]
+#[test]
+fn incognito_gets_unique_temp_cache_path_distinct_from_profile_dir() {
+    use crate::cef_host::cef_cache_dir_for_launch;
+
+    let normal_dir = crate::storage::cef_profile_dir();
+    let (incog_dir, cleanup) = cef_cache_dir_for_launch(true, None, 424242);
+    assert!(cleanup, "incognito temp cache dir must be marked for cleanup");
+    assert_ne!(incog_dir, normal_dir, "incognito must not share profile root_cache_path");
+    assert!(
+        incog_dir.to_string_lossy().contains("shizu-incognito-424242"),
+        "expected pid-scoped temp cache dir, got {}",
+        incog_dir.display()
+    );
+
+    let custom = std::path::PathBuf::from("/tmp/shizu-win-999-1");
+    let (sec_dir, sec_cleanup) = cef_cache_dir_for_launch(false, Some(&custom), 123);
+    assert_eq!(sec_dir, custom);
+    assert!(sec_cleanup);
+
+    let (default_dir, def_cleanup) = cef_cache_dir_for_launch(false, None, 123);
+    assert_eq!(default_dir, normal_dir);
+    assert!(!def_cleanup);
+}
+
+#[test]
+fn secondary_window_skips_session_and_incognito_uses_private_new_tab_label() {
+    use crate::session::{
+        clean_initial_state_for_window, default_new_tab_title, should_use_session_persistence,
+    };
+
+    // Only the primary normal window loads/persists session.json.
+    assert!(should_use_session_persistence(false, false));
+    assert!(!should_use_session_persistence(false, true));
+    assert!(!should_use_session_persistence(true, false));
+    assert!(!should_use_session_persistence(true, true));
+
+    // Secondary normal window starts with exactly one blank "New Tab".
+    let normal_state = clean_initial_state_for_window(false);
+    let normal_tabs: Vec<_> = normal_state.tabs().collect();
+    assert_eq!(normal_tabs.len(), 1);
+    assert_eq!(normal_tabs[0].title, "New Tab");
+    assert!(normal_tabs[0].url.is_empty());
+    assert_eq!(default_new_tab_title(false), "New Tab");
+
+    // Incognito window starts with exactly one blank "New Private Tab".
+    let incognito_state = clean_initial_state_for_window(true);
+    let incognito_tabs: Vec<_> = incognito_state.tabs().collect();
+    assert_eq!(incognito_tabs.len(), 1);
+    assert_eq!(incognito_tabs[0].title, "New Private Tab");
+    assert!(incognito_tabs[0].url.is_empty());
+    assert_eq!(default_new_tab_title(true), "New Private Tab");
+}
+
 #[cfg(feature = "cef")]
 #[test]
 fn dirty_rect_coalescing_merges_and_collapses_over_60_percent() {

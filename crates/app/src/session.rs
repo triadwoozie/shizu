@@ -339,9 +339,29 @@ pub(crate) fn strip_private_tabs_from_snapshot(
     }
 }
 
-pub(crate) fn clean_initial_state() -> BrowserState {
+pub(crate) fn should_use_session_persistence(
+    is_incognito: bool,
+    is_secondary_window: bool,
+) -> bool {
+    !is_incognito && !is_secondary_window
+}
+
+pub(crate) fn default_new_tab_title(is_incognito: bool) -> &'static str {
+    if is_incognito {
+        "New Private Tab"
+    } else {
+        "New Tab"
+    }
+}
+
+pub(crate) fn clean_initial_state_for_window(is_incognito: bool) -> BrowserState {
     let mut state = BrowserState::new("Workspace 1");
     let ws = state.active_workspace_id();
-    state.open_tab(ws, "New Tab", "", true);
+    state.open_tab(ws, default_new_tab_title(is_incognito), "", true);
     state
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn clean_initial_state() -> BrowserState {
+    clean_initial_state_for_window(false)
 }

@@ -281,7 +281,15 @@ pub fn show_viewport(
                             }
                         }
                     }
-                    if let Some(tex) = shizu_logo_texture(ui.ctx()) {
+                    let is_incognito = ui
+                        .ctx()
+                        .data(|d| d.get_temp::<bool>(Id::unique("window_is_incognito")).unwrap_or(false));
+                    let logo_tex = if is_incognito {
+                        shizu_logo_mono_texture(ui.ctx())
+                    } else {
+                        shizu_logo_texture(ui.ctx())
+                    };
+                    if let Some(tex) = logo_tex {
                         let size = Vec2::splat(96.0);
                         let (raw_rect, _) = ui.allocate_exact_size(size, Sense::hover());
                         let rect = raw_rect.round();
@@ -289,9 +297,23 @@ pub fn show_viewport(
                             tex.id(),
                             rect,
                             Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                            Color32::WHITE,
+                            if is_incognito {
+                                Color32::from_white_alpha(220)
+                            } else {
+                                Color32::WHITE
+                            },
                         );
-                        ui.add_space(20.0);
+                        if is_incognito {
+                            ui.add_space(10.0);
+                            ui.label(
+                                RichText::new("Incognito mode")
+                                    .size(13.0)
+                                    .color(p.text_secondary),
+                            );
+                            ui.add_space(14.0);
+                        } else {
+                            ui.add_space(20.0);
+                        }
                     }
 
                     // Clean centered New Tab search pill (clicking focuses the URL bar)
@@ -1187,6 +1209,27 @@ pub(crate) fn shizu_logo_texture(ctx: &egui::Context) -> Option<egui::TextureHan
     let size = [img.width() as usize, img.height() as usize];
     let color_img = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
     let tex = ctx.load_texture("shizu_logo", color_img, egui::TextureOptions::LINEAR);
+    ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
+    Some(tex)
+}
+
+/// Monochrome (desaturated grayscale) variant of the Shizu logo for Incognito New Tab pages.
+pub(crate) fn shizu_logo_mono_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
+    let id = Id::unique("shizu_logo_mono_tex");
+    if let Some(tex) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        return Some(tex);
+    }
+    let bytes = include_bytes!("../../../../assets/shizu.png");
+    let mut img = image::load_from_memory(bytes).ok()?.into_rgba8();
+    for px in img.chunks_exact_mut(4) {
+        let luma = ((px[0] as u32 * 299 + px[1] as u32 * 587 + px[2] as u32 * 114) / 1000) as u8;
+        px[0] = luma;
+        px[1] = luma;
+        px[2] = luma;
+    }
+    let size = [img.width() as usize, img.height() as usize];
+    let color_img = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
+    let tex = ctx.load_texture("shizu_logo_mono", color_img, egui::TextureOptions::LINEAR);
     ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
     Some(tex)
 }

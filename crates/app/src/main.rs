@@ -22,13 +22,13 @@ mod updater;
 mod vault;
 
 use session::{
-    active_tab_url, clean_initial_state, display_title_from_url, internal_title,
-    normalize_or_search_url, reopen_closed_tab_or_session, restore_state_from_snapshot,
-    should_auto_restore_on_crash, snapshot_from_state, snapshot_from_state_with_clean_exit,
-    snapshot_has_restorable_tabs,
+    active_tab_url, clean_initial_state_for_window, default_new_tab_title, display_title_from_url,
+    internal_title, normalize_or_search_url, reopen_closed_tab_or_session,
+    restore_state_from_snapshot, should_auto_restore_on_crash, should_use_session_persistence,
+    snapshot_from_state, snapshot_from_state_with_clean_exit, snapshot_has_restorable_tabs,
 };
 #[cfg(test)]
-use session::parse_search_bang;
+use session::{clean_initial_state, parse_search_bang};
 
 use std::collections::HashMap;
 use std::num::NonZeroU32;
@@ -126,14 +126,18 @@ struct CliLaunchOptions {
     always_full_urls: bool,
     show_home_button: bool,
     density: Option<crate::config::UiDensity>,
+    incognito: bool,
+    cache_dir: Option<PathBuf>,
 }
 
 fn parse_cli_options() -> CliLaunchOptions {
+    let args_vec: Vec<String> = std::env::args().skip(1).collect();
     let mut opts = CliLaunchOptions {
         screenshot_delay_ms: 800,
+        incognito: has_incognito_flag(&args_vec),
         ..Default::default()
     };
-    let mut args = std::env::args().skip(1);
+    let mut args = args_vec.into_iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--screenshot-out" => {
@@ -162,6 +166,12 @@ fn parse_cli_options() -> CliLaunchOptions {
             "--open-downloads" => opts.open_downloads = true,
             "--open-site-info" => opts.open_site_info = true,
             "--open-scratchpad" => opts.open_scratchpad = true,
+            "--incognito" => opts.incognito = true,
+            "--cache-dir" => {
+                if let Some(p) = args.next() {
+                    opts.cache_dir = Some(PathBuf::from(p));
+                }
+            }
             "--open-glance" => {
                 if let Some(u) = args.next() {
                     opts.open_glance = Some(u);
@@ -256,6 +266,9 @@ struct BrowserApp {
     auth_prompt: Option<AuthPromptPopup>,
     crashed_tabs: HashMap<TabId, String>,
     private_tabs: std::collections::HashSet<TabId>,
+    is_incognito: bool,
+    #[cfg_attr(not(feature = "cef"), allow(dead_code))]
+    custom_cache_dir: Option<PathBuf>,
     credentials: Vec<storage::SavedCredential>,
     vault_password: Option<zeroize::Zeroizing<String>>,
     vault_unlocked_at: Option<Instant>,
@@ -433,9 +446,19 @@ impl BrowserApp {
         if let Some(pct) = cli.zoom_percent {
             config.default_zoom_percent = pct;
         }
-        let prev_session = load_session();
+        let is_incognito = cli.incognito;
+        let is_secondary_window = cli.cache_dir.is_some();
+        let use_session = should_use_session_persistence(is_incognito, is_secondary_window);
+        egui_ctx.data_mut(|d| {
+            d.insert_temp(Id::unique("window_is_incognito"), is_incognito);
+        });
+        let prev_session = if use_session { load_session() } else { None };
         let mut last_closed_session: Option<storage::SessionSnapshot> = None;
-        let mut state = if prev_session
+        let mut state = if !use_session {
+            // Incognito and secondary windows always start with one blank tab
+            // without restoring or overwriting the primary window's session.json.
+            clean_initial_state_for_window(is_incognito)
+        } else if prev_session
             .as_ref()
             .is_some_and(should_auto_restore_on_crash)
         {
@@ -448,7 +471,7 @@ impl BrowserApp {
                     if let Some(snap) = prev_session.filter(snapshot_has_restorable_tabs) {
                         last_closed_session = Some(snap);
                     }
-                    clean_initial_state()
+                    clean_initial_state_for_window(is_incognito)
                 }
                 StartupBehavior::SpecificUrl => {
                     if let Some(snap) = prev_session.filter(snapshot_has_restorable_tabs) {
@@ -462,7 +485,7 @@ impl BrowserApp {
                         s.open_tab(ws, title, url, true);
                     } else {
                         let ws = s.active_workspace_id();
-                        s.open_tab(ws, "New Tab", "", true);
+                        s.open_tab(ws, default_new_tab_title(is_incognito), "", true);
                     }
                     s
                 }
@@ -471,15 +494,15 @@ impl BrowserApp {
                         if !snap.workspaces.is_empty() {
                             restore_state_from_snapshot(snap)
                         } else {
-                            clean_initial_state()
+                            clean_initial_state_for_window(is_incognito)
                         }
                     }
-                    None => clean_initial_state(),
+                    None => clean_initial_state_for_window(is_incognito),
                 },
             }
         };
         // Mark the running session unclean until a graceful shutdown writes clean_exit = true.
-        if last_closed_session.is_none() {
+        if use_session && last_closed_session.is_none() {
             save_session(&snapshot_from_state_with_clean_exit(
                 &state,
                 config.restore_session,
@@ -636,6 +659,8 @@ impl BrowserApp {
             auth_prompt: None,
             crashed_tabs: HashMap::new(),
             private_tabs: std::collections::HashSet::new(),
+            is_incognito,
+            custom_cache_dir: cli.cache_dir,
             credentials: {
                 let cred_path = storage::profile_data_dir().join("credentials.json");
                 let raw = std::fs::read_to_string(&cred_path).unwrap_or_default();
@@ -1308,10 +1333,11 @@ impl BrowserApp {
     }
 
     fn record_history(&mut self, title: &str, url: &str) {
-        let is_private = self
-            .state
-            .active_tab_id()
-            .is_some_and(|id| self.private_tabs.contains(&id));
+        let is_private = self.is_incognito
+            || self
+                .state
+                .active_tab_id()
+                .is_some_and(|id| self.private_tabs.contains(&id));
         if !session::should_record_history_entry(is_private, url) {
             return;
         }
@@ -1464,7 +1490,8 @@ impl BrowserApp {
                     };
                     let ws_id = self.state.create_workspace(label);
                     self.state.switch_workspace(ws_id);
-                    self.state.open_tab(ws_id, "New Tab", "", true);
+                    self.state
+                        .open_tab(ws_id, default_new_tab_title(self.is_incognito), "", true);
                     self.sync_url_draft();
                     self.activate_cef_for_current_tab();
                     changed = true;
@@ -1516,11 +1543,18 @@ impl BrowserApp {
                 }
                 UiAction::NewTab => {
                     let ws = self.state.active_workspace_id();
-                    self.state.open_tab(ws, "New Tab", "", true);
+                    self.state
+                        .open_tab(ws, default_new_tab_title(self.is_incognito), "", true);
                     self.enforce_lru_discard_limit();
                     self.sync_url_draft();
                     self.activate_cef_for_current_tab();
                     self.focus_url_bar();
+                }
+                UiAction::NewWindow => {
+                    spawn_shizu_window(false);
+                }
+                UiAction::NewIncognitoWindow => {
+                    spawn_shizu_window(true);
                 }
                 UiAction::ActivateTab(tab_id) => {
                     if self.pointer_locked {
@@ -1658,7 +1692,7 @@ impl BrowserApp {
                             self.favicon_urls.remove(&tab_id);
                             if let Some(tab) = self.state.tab_mut(tab_id) {
                                 tab.url.clear();
-                                tab.title = "New Tab".to_owned();
+                                tab.title = default_new_tab_title(self.is_incognito).to_owned();
                                 tab.lifecycle = TabLifecycle::Live;
                                 tab.blocked_count = 0;
                             }
@@ -1769,13 +1803,34 @@ impl BrowserApp {
                 } => {
                     #[cfg(feature = "cef")]
                     if let Some(cef) = &self.cef_host {
-                        cef.open_extension_popup(
-                            &popup_url,
-                            anchor_pos.0,
-                            anchor_pos.1,
-                            360,
-                            400,
+                        let (win_x, win_y, mon_x, mon_y, mon_w, mon_h, scale) =
+                            if let Some(w) = &self.window {
+                                let wp = w
+                                    .outer_position()
+                                    .or_else(|_| w.inner_position())
+                                    .map(|p| (p.x, p.y))
+                                    .unwrap_or((0, 0));
+                                let (mx, my, mw, mh) = w
+                                    .current_monitor()
+                                    .map(|m| {
+                                        let mp = m.position();
+                                        let ms = m.size();
+                                        (mp.x, mp.y, ms.width as i32, ms.height as i32)
+                                    })
+                                    .unwrap_or((wp.0, wp.1, 1920, 1080));
+                                (wp.0, wp.1, mx, my, mw, mh, w.scale_factor() as f32)
+                            } else {
+                                (0, 0, 0, 0, 1920, 1080, 1.0)
+                            };
+                        let (px, py, pw, ph) = compute_extension_popup_bounds(
+                            anchor_pos,
+                            (win_x, win_y),
+                            (mon_x, mon_y),
+                            (mon_w, mon_h),
+                            (360, 400),
+                            scale,
                         );
+                        cef.open_extension_popup(&popup_url, px, py, pw, ph);
                     }
                     #[cfg(not(feature = "cef"))]
                     let _ = (popup_url, anchor_pos);
@@ -2388,12 +2443,14 @@ impl BrowserApp {
                     #[cfg(feature = "cef")]
                     if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id()) {
                         cef.edit_cut(tab_id);
+                        bridge_x11_clipboard_to_wayland();
                     }
                 }
                 UiAction::ContextCopySelection => {
                     #[cfg(feature = "cef")]
                     if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id()) {
                         cef.edit_copy(tab_id);
+                        bridge_x11_clipboard_to_wayland();
                     }
                 }
                 UiAction::ContextPaste => {
@@ -2690,7 +2747,7 @@ impl BrowserApp {
                     save_settings(&self.config);
                     if let Some(tab) = self.state.active_tab_id().and_then(|id| self.state.tab_mut(id)) {
                         tab.url.clear();
-                        tab.title = "New Tab".to_owned();
+                        tab.title = default_new_tab_title(self.is_incognito).to_owned();
                     }
                     self.sync_url_draft();
                     changed = true;
@@ -3173,6 +3230,9 @@ impl BrowserApp {
     }
 
     fn persist_session(&self) {
+        if !should_use_session_persistence(self.is_incognito, self.custom_cache_dir.is_some()) {
+            return;
+        }
         let mut snap = snapshot_from_state(&self.state, self.config.restore_session);
         if !self.private_tabs.is_empty() {
             let private_urls: std::collections::HashSet<String> = self
@@ -3186,6 +3246,9 @@ impl BrowserApp {
     }
 
     fn persist_session_on_exit(&self) {
+        if !should_use_session_persistence(self.is_incognito, self.custom_cache_dir.is_some()) {
+            return;
+        }
         // When exiting normally via closing the last tab, preserve the last closed tab so
         // the next launch can restore it via Ctrl+Shift+T.
         if self.state.tabs().next().is_none() {
@@ -3318,7 +3381,7 @@ impl BrowserApp {
 
         #[cfg(feature = "cef")]
         {
-            let is_private = self.private_tabs.contains(&tab_id);
+            let is_private = self.is_incognito || self.private_tabs.contains(&tab_id);
             let (was_already_active, cached) = if let Some(cef) = &self.cef_host {
                 let already = cef.is_active_tab(tab_id);
                 let c = cef.set_active_tab(Some(tab_id));
@@ -3365,38 +3428,25 @@ impl BrowserApp {
     }
 
     fn handle_shortcut(&mut self, event: &KeyEvent, window: &Window) -> bool {
-        if event.state != ElementState::Pressed {
-            return false;
-        }
-
         let ctrl = self.modifiers.control_key();
         let shift = self.modifiers.shift_key();
         let alt = self.modifiers.alt_key();
 
+        // Strictly swallow Ctrl+N and Ctrl+Shift+N on both press and release (and repeats)
+        // so Chromium never opens a stray stock window alongside Shizu.
+        if ctrl && matches!(&event.logical_key, Key::Character(c) if c.eq_ignore_ascii_case("n")) {
+            if event.state == ElementState::Pressed && !event.repeat {
+                spawn_shizu_window(shift);
+            }
+            return true;
+        }
+
+        if event.state != ElementState::Pressed {
+            return false;
+        }
+
         if ctrl {
             match &event.logical_key {
-                Key::Character(c) if c.eq_ignore_ascii_case("n") && shift => {
-                    if event.repeat {
-                        return true;
-                    }
-                    let ws = self.state.active_workspace_id();
-                    if let Some(tid) = self.state.open_tab(ws, "[Private] New Tab", "", true) {
-                        self.private_tabs.insert(tid);
-                        self.sync_url_draft();
-                        self.activate_cef_for_current_tab();
-                        self.focus_url_bar();
-                    }
-                    return true;
-                }
-                Key::Character(c) if c.eq_ignore_ascii_case("n") => {
-                    if event.repeat {
-                        return true;
-                    }
-                    if let Ok(exe) = std::env::current_exe() {
-                        let _ = std::process::Command::new(exe).spawn();
-                    }
-                    return true;
-                }
                 Key::Character(c) if c.eq_ignore_ascii_case("t") && shift => {
                     if event.repeat {
                         return true;
@@ -3849,6 +3899,14 @@ impl BrowserApp {
                         return;
                     }
                     let vk = winit_key_to_vk(&key_ev.logical_key);
+                    if is_swallowed_cef_shortcut(self.modifiers.control_key(), vk) {
+                        return;
+                    }
+                    let is_ctrl_cx = pressed
+                        && self.modifiers.control_key()
+                        && !self.modifiers.shift_key()
+                        && !self.modifiers.alt_key()
+                        && matches!(&key_ev.logical_key, Key::Character(c) if c.eq_ignore_ascii_case("c") || c.eq_ignore_ascii_case("x"));
                     let native_code = winit_physical_key_to_x11_keycode(&key_ev.physical_key);
                     let key_mods = cef_key_modifiers(
                         self.modifiers,
@@ -3866,6 +3924,9 @@ impl BrowserApp {
                             .filter(|c| !c.is_control() || *c == '\r' || *c == '\n')
                     };
                     cef.send_key_event(tab_id, pressed, vk, native_code, ch, key_mods);
+                    if is_ctrl_cx {
+                        bridge_x11_clipboard_to_wayland();
+                    }
                 }
                 WindowEvent::Ime(ime_ev) if self.webview_focused => match ime_ev {
                     Ime::Preedit(text, cursor) => {
@@ -3908,7 +3969,11 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
 
         #[allow(unused_mut)]
         let mut attrs = WindowAttributes::default()
-            .with_title("Shizu")
+            .with_title(if self.is_incognito {
+                "Shizu (Incognito)"
+            } else {
+                "Shizu"
+            })
             .with_window_icon(load_shizu_window_icon())
             .with_decorations(false)
             .with_transparent(self.config.window_blur)
@@ -3951,6 +4016,8 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
                 size.height,
                 scale,
                 self.dmabuf_enabled,
+                self.is_incognito,
+                self.custom_cache_dir.as_deref(),
             ) {
                 Ok(host) => {
                     let detected_fps = if self.dmabuf_enabled {
@@ -4820,12 +4887,128 @@ pub(crate) fn copy_text_reliable(ctx: &egui::Context, text: &str) {
             }
             if let Some(mut child) = spawned {
                 if let Some(mut stdin) = child.stdin.take() {
-                    let _ = stdin.write_all(text_owned.as_bytes());
+                    if let Err(e) = stdin.write_all(text_owned.as_bytes()) {
+                        if std::env::var("SHIZU_DEBUG_CLIPBOARD").as_deref() == Ok("1") {
+                            eprintln!("[shizu clipboard] wl-copy/xclip stdin write failed: {e}");
+                        }
+                    }
+                    let _ = stdin.flush();
+                }
+                let _ = child.wait();
+            } else if std::env::var("SHIZU_DEBUG_CLIPBOARD").as_deref() == Ok("1") {
+                eprintln!("[shizu clipboard] neither wl-copy nor xclip could be spawned");
+            }
+        });
+    }
+}
+
+/// Bridges the X11 clipboard (written by CEF running under Ozone/X11) to the Wayland
+/// clipboard so copied text from web pages persists in native Wayland apps.
+#[cfg(feature = "cef")]
+fn bridge_x11_clipboard_to_wayland() {
+    #[cfg(target_os = "linux")]
+    {
+        let has_wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty());
+        let has_x11 = std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty());
+        if !has_wayland || !has_x11 {
+            return;
+        }
+        std::thread::spawn(move || {
+            use std::io::Write;
+            use std::process::{Command, Stdio};
+            static WARNED_MISSING_CLIP: AtomicBool = AtomicBool::new(false);
+            std::thread::sleep(Duration::from_millis(45));
+            let x11_out = Command::new("xclip")
+                .args(["-o", "-selection", "clipboard"])
+                .output()
+                .or_else(|_| Command::new("xsel").arg("-ob").output());
+            let Ok(out) = x11_out else {
+                if !WARNED_MISSING_CLIP.swap(true, Ordering::Relaxed) {
+                    eprintln!(
+                        "[shizu clipboard] install xclip or xsel for XWayland->Wayland clipboard sync"
+                    );
+                }
+                return;
+            };
+            if !out.status.success() || out.stdout.is_empty() {
+                return;
+            }
+            if let Ok(mut child) = Command::new("wl-copy")
+                .args(["--type", "text/plain;charset=utf-8"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+            {
+                if let Some(mut stdin) = child.stdin.take() {
+                    let _ = stdin.write_all(&out.stdout);
+                    let _ = stdin.flush();
                 }
                 let _ = child.wait();
             }
         });
     }
+}
+
+/// Returns `true` when CLI arguments include `--incognito`.
+#[must_use]
+pub(crate) fn has_incognito_flag(args: &[String]) -> bool {
+    args.iter().any(|a| a == "--incognito")
+}
+
+/// Spawns an independent top-level Shizu browser window process (optionally incognito).
+/// Secondary normal windows receive a unique temporary `--cache-dir` so Chromium's
+/// `SingletonLock` never collides with the primary window's `root_cache_path`.
+fn spawn_shizu_window(incognito: bool) {
+    static NEXT_WIN_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    if let Ok(exe) = std::env::current_exe() {
+        let mut cmd = std::process::Command::new(exe);
+        if incognito {
+            cmd.arg("--incognito");
+        } else {
+            let seq = NEXT_WIN_ID.fetch_add(1, Ordering::Relaxed);
+            let dir = std::env::temp_dir().join(format!(
+                "shizu-win-{}-{seq}",
+                std::process::id()
+            ));
+            cmd.arg("--cache-dir").arg(dir);
+        }
+        let _ = cmd.spawn();
+    }
+}
+
+/// Returns `true` for shortcuts that must NEVER be forwarded to CEF (`Ctrl+N` / `Ctrl+Shift+N`).
+#[cfg_attr(not(feature = "cef"), allow(dead_code))]
+#[must_use]
+pub(crate) fn is_swallowed_cef_shortcut(ctrl: bool, vk: i32) -> bool {
+    ctrl && vk == 0x4E // VK_N
+}
+
+/// Computes screen-space extension popup bounds anchored to the parent window's monitor,
+/// clamping strictly inside that monitor's bounds so popups open on the active display.
+#[cfg_attr(not(feature = "cef"), allow(dead_code))]
+#[must_use]
+pub(crate) fn compute_extension_popup_bounds(
+    anchor_local: (i32, i32),
+    window_origin: (i32, i32),
+    monitor_origin: (i32, i32),
+    monitor_size: (i32, i32),
+    popup_size: (i32, i32),
+    scale: f32,
+) -> (i32, i32, i32, i32) {
+    let s = scale.max(1.0);
+    let pw = ((popup_size.0 as f32) * s).round() as i32;
+    let ph = ((popup_size.1 as f32) * s).round() as i32;
+    let ax = ((anchor_local.0 as f32) * s).round() as i32;
+    let ay = ((anchor_local.1 as f32) * s).round() as i32;
+    let pad = 8;
+    let min_x = monitor_origin.0 + pad;
+    let min_y = monitor_origin.1 + pad;
+    let max_x = (monitor_origin.0 + monitor_size.0 - pw - pad).max(min_x);
+    let max_y = (monitor_origin.1 + monitor_size.1 - ph - pad).max(min_y);
+    let x = (window_origin.0 + ax - pw + (28.0 * s).round() as i32).clamp(min_x, max_x);
+    let y = (window_origin.1 + ay).clamp(min_y, max_y);
+    (x, y, pw, ph)
 }
 
 /// Detects horizontal two-finger touchpad back/forward swipes with threshold & cooldown
