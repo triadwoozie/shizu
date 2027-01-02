@@ -1618,7 +1618,7 @@ impl BrowserApp {
                     save_settings(&self.config);
                 }
                 UiAction::SetSidebarWidth(w) => {
-                    let clamped = w.clamp(160, 420);
+                    let clamped = w.clamp(108, 420);
                     let resizing = self.egui_ctx.data(|d| {
                         d.get_temp::<bool>(Id::unique("sidebar_drag_resizing"))
                             .unwrap_or(false)

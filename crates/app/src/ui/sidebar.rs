@@ -45,7 +45,7 @@ pub fn show_sidebar(
 ) {
     let p = Palette::for_ctx(ui.ctx(), config);
     let metrics = crate::theme::LayoutMetrics::for_density(config.ui_density);
-    let min_exp_w = metrics.sidebar_expanded_min_width.max(216.0);
+    let min_exp_w = 108.0;
     let target_width = if config.sidebar_collapsed {
         metrics.sidebar_collapsed_width
     } else if config.compact_mode {
@@ -180,7 +180,7 @@ pub fn show_sidebar(
             } else {
                 let raw_w = target_width + delta_x;
                 if let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
-                    if pos.x < r.left() + 150.0 {
+                    if pos.x < r.left() + 90.0 {
                         ui.ctx().data_mut(|d| {
                             d.insert_temp(Id::unique("sidebar_drag_resizing"), false)
                         });
@@ -188,7 +188,7 @@ pub fn show_sidebar(
                     } else {
                         ui.ctx()
                             .data_mut(|d| d.insert_temp(Id::unique("sidebar_drag_resizing"), true));
-                        let next_w = raw_w.clamp(160.0, 420.0).round() as u16;
+                        let next_w = raw_w.clamp(108.0, 420.0).round() as u16;
                         actions.push(UiAction::SetSidebarWidth(next_w));
                     }
                 }
@@ -420,7 +420,7 @@ pub fn show_vertical_tab_rail(
             .is_some()
     });
     let rail_bg = if has_fx { p.viewport_bg } else { p.sidebar_bg };
-    let min_exp_w = metrics.sidebar_expanded_min_width.max(216.0);
+    let min_exp_w = 108.0;
     let target_width = if config.sidebar_collapsed {
         metrics.sidebar_collapsed_width
     } else if config.compact_mode {
@@ -1188,7 +1188,7 @@ pub fn show_vertical_tab_rail(
             } else {
                 let raw_w = target_width + delta_x;
                 if let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
-                    if pos.x < r.left() + 150.0 {
+                    if pos.x < r.left() + 90.0 {
                         ui.ctx().data_mut(|d| {
                             d.insert_temp(Id::unique("sidebar_drag_resizing"), false)
                         });
@@ -1196,7 +1196,7 @@ pub fn show_vertical_tab_rail(
                     } else {
                         ui.ctx()
                             .data_mut(|d| d.insert_temp(Id::unique("sidebar_drag_resizing"), true));
-                        let next_w = raw_w.clamp(160.0, 420.0).round() as u16;
+                        let next_w = raw_w.clamp(108.0, 420.0).round() as u16;
                         actions.push(UiAction::SetSidebarWidth(next_w));
                     }
                 }

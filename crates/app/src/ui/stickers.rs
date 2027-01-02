@@ -172,10 +172,13 @@ pub fn show_stickers_edit_overlay(
                 let aspect = th as f32 / tw as f32;
                 let (box_rect, _) = ui.allocate_exact_size(img_rect.size(), Sense::hover());
 
-                // Register the bottom-right resize knob FIRST with a generous hit target so
-                // egui routes corner drags to resize instead of move.
-                let handle_rect =
-                    Rect::from_center_size(box_rect.right_bottom(), Vec2::splat(22.0));
+                // Register the bottom-right resize knob FIRST with a generous hit target,
+                // clamped inside window bounds so oversized banners always stay resizable.
+                let knob_center = pos2(
+                    box_rect.right().min(bounds.right() - 16.0),
+                    box_rect.bottom().min(bounds.bottom() - 16.0),
+                );
+                let handle_rect = Rect::from_center_size(knob_center, Vec2::splat(22.0));
                 let resize_resp = ui.interact(
                     handle_rect,
                     Id::unique(("sticker_resize", idx)),
@@ -198,12 +201,12 @@ pub fn show_stickers_edit_overlay(
                 );
                 // Bottom-right resize knob
                 ui.painter().rect_filled(
-                    Rect::from_center_size(handle_rect.center(), Vec2::splat(11.0)),
+                    Rect::from_center_size(handle_rect.center(), Vec2::splat(12.0)),
                     CornerRadius::same(3),
                     p.accent,
                 );
                 ui.painter().rect_stroke(
-                    Rect::from_center_size(handle_rect.center(), Vec2::splat(11.0)),
+                    Rect::from_center_size(handle_rect.center(), Vec2::splat(12.0)),
                     CornerRadius::same(3),
                     Stroke::new(1.0, Color32::WHITE),
                     StrokeKind::Inside,
@@ -226,7 +229,9 @@ pub fn show_stickers_edit_overlay(
                             .ctx()
                             .data(|d| d.get_temp::<egui::Pos2>(resize_anchor_id))
                             .unwrap_or(img_rect.min);
-                        next.width_px = new_w.round() as u16;
+                        next.width_px = (new_w / win_scale.max(0.01))
+                            .clamp(24.0, 4096.0)
+                            .round() as u16;
                         write_sticker_center(
                             &mut next,
                             pos2(anchor.x + new_w * 0.5, anchor.y + new_h * 0.5),
@@ -256,7 +261,9 @@ pub fn show_stickers_edit_overlay(
                     };
                     let new_w = (draw_w + delta).clamp(24.0, 4096.0);
                     let new_h = new_w * aspect;
-                    next.width_px = new_w.round() as u16;
+                    next.width_px = (new_w / win_scale.max(0.01))
+                        .clamp(24.0, 4096.0)
+                        .round() as u16;
                     write_sticker_center(
                         &mut next,
                         pos2(anchor.x + new_w * 0.5, anchor.y + new_h * 0.5),
