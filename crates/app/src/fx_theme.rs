@@ -25,6 +25,8 @@ pub struct FxTheme {
     pub popup_text: Option<[u8; 4]>,
     pub sidebar: Option<[u8; 4]>,
     pub sidebar_text: Option<[u8; 4]>,
+    #[serde(skip)]
+    pub header_image: Option<Vec<u8>>,
 }
 
 #[derive(Deserialize)]
@@ -39,6 +41,14 @@ struct FxManifest {
 struct FxThemeBlock {
     #[serde(default)]
     colors: FxColors,
+    #[serde(default)]
+    images: FxImages,
+}
+
+#[derive(Default, Deserialize)]
+struct FxImages {
+    theme_frame: Option<String>,
+    header_url: Option<String>,
 }
 
 #[derive(Default, Deserialize)]
@@ -62,18 +72,35 @@ impl FxTheme {
     pub fn load_from_path(path: &Path) -> Result<Self, String> {
         let bytes = std::fs::read(path)
             .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
-        let json_bytes = if path
+        let is_json = path
             .extension()
             .and_then(|e| e.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case("json"))
-        {
-            bytes
+            .is_some_and(|e| e.eq_ignore_ascii_case("json"));
+        let json_bytes = if is_json {
+            bytes.clone()
         } else {
-            extract_manifest_from_zip(path, &bytes)?
+            extract_zip_entry(path, &bytes, "manifest.json")?
         };
         let text = String::from_utf8(json_bytes)
             .map_err(|e| format!("manifest.json is not valid UTF-8: {e}"))?;
-        Self::parse_manifest_json(&text)
+        let mut theme = Self::parse_manifest_json(&text)?;
+        if let Ok(manifest) = serde_json::from_str::<FxManifest>(&text) {
+            if let Some(img_name) = manifest
+                .theme
+                .images
+                .theme_frame
+                .or(manifest.theme.images.header_url)
+            {
+                if is_json {
+                    if let Some(parent) = path.parent() {
+                        theme.header_image = std::fs::read(parent.join(&img_name)).ok();
+                    }
+                } else {
+                    theme.header_image = extract_zip_entry(path, &bytes, &img_name).ok();
+                }
+            }
+        }
+        Ok(theme)
     }
 
     /// Parses a Firefox WebExtension `manifest.json` string.
@@ -99,7 +126,27 @@ impl FxTheme {
             popup_text: c.popup_text.as_deref().and_then(parse_css_color),
             sidebar: c.sidebar.as_deref().and_then(parse_css_color),
             sidebar_text: c.sidebar_text.as_deref().and_then(parse_css_color),
+            header_image: None,
         })
+    }
+
+    /// Loads or retrieves the cached GPU texture for this theme's topbar header overlay image.
+    pub fn header_texture(&self, ctx: &egui::Context) -> Option<egui::TextureHandle> {
+        let raw = self.header_image.as_ref()?;
+        let key = egui::Id::unique(("fx_header_tex", self.name.as_str()));
+        if let Some(tex) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(key)) {
+            return Some(tex);
+        }
+        let img = image::load_from_memory(raw).ok()?.into_rgba8();
+        let size = [img.width() as usize, img.height() as usize];
+        let color_img = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
+        let tex = ctx.load_texture(
+            format!("fx_header_{}", self.name),
+            color_img,
+            egui::TextureOptions::LINEAR,
+        );
+        ctx.data_mut(|d| d.insert_temp(key, tex.clone()));
+        Some(tex)
     }
 
     /// Returns whether this theme's frame/toolbar reads as dark.
@@ -178,9 +225,9 @@ impl FxTheme {
     }
 }
 
-/// Extracts `manifest.json` from a ZIP archive (handles STORED method 0 directly in Rust,
+/// Extracts a named entry from a ZIP archive (handles STORED method 0 directly in Rust,
 /// falling back to `unzip -p` on Unix for DEFLATE archives).
-fn extract_manifest_from_zip(path: &Path, data: &[u8]) -> Result<Vec<u8>, String> {
+fn extract_zip_entry(path: &Path, data: &[u8], entry_name: &str) -> Result<Vec<u8>, String> {
     let mut off = 0usize;
     while off + 30 <= data.len() {
         let sig = u32::from_le_bytes([data[off], data[off + 1], data[off + 2], data[off + 3]]);
@@ -204,7 +251,7 @@ fn extract_manifest_from_zip(path: &Path, data: &[u8]) -> Result<Vec<u8>, String
             break;
         }
         let name = String::from_utf8_lossy(&data[name_start..name_end]);
-        if name.eq_ignore_ascii_case("manifest.json") && method == 0 {
+        if name.eq_ignore_ascii_case(entry_name) && method == 0 {
             return Ok(data[data_start..data_end].to_vec());
         }
         off = data_end;
@@ -215,7 +262,7 @@ fn extract_manifest_from_zip(path: &Path, data: &[u8]) -> Result<Vec<u8>, String
         let out = std::process::Command::new("unzip")
             .args(["-p", "--"])
             .arg(path)
-            .arg("manifest.json")
+            .arg(entry_name)
             .output()
             .map_err(|e| format!("failed to invoke unzip for {}: {e}", path.display()))?;
         if out.status.success() && !out.stdout.is_empty() {
@@ -223,7 +270,7 @@ fn extract_manifest_from_zip(path: &Path, data: &[u8]) -> Result<Vec<u8>, String
         }
     }
 
-    Err(format!("manifest.json not found in {}", path.display()))
+    Err(format!("{entry_name} not found in {}", path.display()))
 }
 
 /// Parses CSS colors: `rgb(r, g, b)`, `rgba(r, g, b, a)`, `#rgb`, `#rrggbb`, `#rrggbbaa`.

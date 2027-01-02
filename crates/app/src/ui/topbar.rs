@@ -79,6 +79,30 @@ pub fn show_topbar(
         .show_separator_line(false)
         .frame(frame)
         .show(ui, |ui| {
+            // Paint Firefox Color / packed custom theme header overlay image (top-right anchored)
+            // + subtle scanlines behind toolbar controls.
+            if let Some(fx) = ui.ctx().data(|d| {
+                d.get_temp::<std::sync::Arc<crate::fx_theme::FxTheme>>(Id::unique("active_fx_theme"))
+            }) {
+                let top_r = ui.max_rect();
+                if let Some(tex) = fx.header_texture(ui.ctx()) {
+                    let [tw, th] = tex.resolution();
+                    if th > 0 {
+                        let scale = top_r.height().max(46.0) / th as f32;
+                        let draw_w = tw as f32 * scale;
+                        let img_rect = Rect::from_min_max(
+                            pos2(top_r.right() - draw_w, top_r.top()),
+                            pos2(top_r.right(), top_r.bottom()),
+                        );
+                        ui.painter().with_clip_rect(top_r).image(
+                            tex.id(),
+                            img_rect,
+                            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                            Color32::from_rgba_unmultiplied(255, 255, 255, 220),
+                        );
+                    }
+                }
+            }
             ui.spacing_mut().item_spacing.y = 0.0;
             let is_fullscreen = ui.ctx().input(|i| i.viewport().fullscreen.unwrap_or(false));
             let toolbar_bg = if p.is_dark {

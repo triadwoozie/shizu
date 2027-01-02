@@ -1108,6 +1108,15 @@ fn show_cat_appearance(
             |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
+                    if action_button(ui, p, "Rei Glitch", false).clicked() {
+                        let packed = std::path::Path::new("assets/themes/rei-glitch.zip");
+                        let target = if packed.is_file() {
+                            packed.to_string_lossy().into_owned()
+                        } else {
+                            format!("{}/assets/themes/rei-glitch.zip", env!("CARGO_MANIFEST_DIR").trim_end_matches("/crates/app"))
+                        };
+                        actions.push(UiAction::LoadFirefoxTheme(target));
+                    }
                     if action_button(ui, p, "Load theme.zip", false).clicked() {
                         actions.push(UiAction::LoadFirefoxTheme("theme.zip".to_owned()));
                     }
