@@ -959,6 +959,116 @@ pub fn show_vertical_tab_rail(
                     });
             });
 
+            // Zen-style compact Media Controller card pinned above the footer whenever a tab plays audio.
+            let dismissed_id = Id::unique("media_ctrl_dismissed_tab");
+            let dismissed_tab = ui.ctx().data(|d| d.get_temp::<Option<u64>>(dismissed_id).flatten());
+            let media_tab = state.workspaces().find_map(|ws| {
+                ws.tab_ids.iter().find_map(|&tid| {
+                    let t = state.tab(tid)?;
+                    if (t.protection.playing_audio || t.protection.is_muted)
+                        && dismissed_tab != Some(tid.0)
+                    {
+                        Some((tid, t.title.clone(), t.url.clone(), t.protection.is_muted, t.protection.playing_audio))
+                    } else {
+                        None
+                    }
+                })
+            });
+            if let Some((mid, mtitle, murl, is_muted, is_playing)) = media_tab {
+                let mhost = extract_host(&murl).unwrap_or_default();
+                Frame::new()
+                    .fill(Color32::from_rgba_unmultiplied(0x10, 0x10, 0x14, 232))
+                    .stroke(Stroke::new(1.0, p.border))
+                    .corner_radius(CornerRadius::same(10))
+                    .inner_margin(Margin::symmetric(10, 8))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            let title_clip_w = (ui.available_width() - 26.0).max(40.0);
+                            let (tr, tresp) = ui.allocate_exact_size(Vec2::new(title_clip_w, 16.0), Sense::click());
+                            let g = ui.painter().layout_no_wrap(
+                                mtitle.clone(),
+                                FontId::proportional(11.5),
+                                p.text_primary,
+                            );
+                            ui.painter().with_clip_rect(tr).galley(
+                                pos2(tr.left(), tr.center().y - g.size().y * 0.5),
+                                g,
+                                p.text_primary,
+                            );
+                            if tresp.on_hover_text("Focus media tab").clicked() {
+                                actions.push(UiAction::ActivateTab(mid));
+                            }
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                let (xr, xresp) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::click());
+                                icons::paint_sized(
+                                    ui.painter(),
+                                    xr.center(),
+                                    IconKind::Close,
+                                    10.5,
+                                    if xresp.hovered() { p.text_primary } else { p.text_discarded },
+                                );
+                                if xresp.clicked() {
+                                    ui.ctx().data_mut(|d| d.insert_temp(dismissed_id, Some(mid.0)));
+                                }
+                            });
+                        });
+                        if !mhost.is_empty() {
+                            ui.label(
+                                RichText::new(&mhost)
+                                    .size(10.0)
+                                    .color(p.text_discarded),
+                            );
+                        }
+                        ui.add_space(5.0);
+                        // Thin animated status/progress hairline
+                        let bar_w = ui.available_width();
+                        let (bar_r, _) = ui.allocate_exact_size(Vec2::new(bar_w, 3.0), Sense::hover());
+                        ui.painter().rect_filled(bar_r, CornerRadius::same(2), p.surface_elevated);
+                        let pulse = if is_playing && !is_muted {
+                            let t = ui.ctx().input(|i| i.time) as f32;
+                            0.35 + 0.12 * (t * 1.4).sin()
+                        } else {
+                            0.35
+                        };
+                        ui.painter().rect_filled(
+                            Rect::from_min_size(bar_r.min, Vec2::new(bar_w * pulse, 3.0)),
+                            CornerRadius::same(2),
+                            p.accent,
+                        );
+                        ui.add_space(5.0);
+                        // Controls row: favicon left, mute toggle right
+                        ui.horizontal(|ui| {
+                            let icon_r = Rect::from_min_size(ui.cursor().min, Vec2::splat(16.0));
+                            ui.advance_cursor_after_rect(icon_r);
+                            if let Some(tex) = favicons.get_or_fetch(ui.ctx(), &mhost, favicon_urls.get(&mid).map(String::as_str)) {
+                                ui.painter().image(
+                                    tex.id(),
+                                    icon_r,
+                                    Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                                    Color32::WHITE,
+                                );
+                            } else {
+                                icons::paint_sized(ui.painter(), icon_r.center(), IconKind::Globe, 13.0, p.text_secondary);
+                            }
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                let (mr, mresp) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::click());
+                                icons::paint_sized(
+                                    ui.painter(),
+                                    mr.center(),
+                                    if is_muted { IconKind::VolumeOff } else { IconKind::Volume2 },
+                                    13.5,
+                                    if mresp.hovered() { p.accent } else { p.text_secondary },
+                                );
+                                if mresp.on_hover_text(if is_muted { "Unmute tab" } else { "Mute tab" }).clicked() {
+                                    actions.push(UiAction::ToggleMuteTab(mid));
+                                }
+                            });
+                        });
+                    });
+                ui.add_space(4.0);
+            }
+
             // Evenly spaced 4-column bottom utility strip (Bookmarks, History, Settings, Downloads)
             ui.add_space(2.0);
             let footer_w = ui.available_width();
