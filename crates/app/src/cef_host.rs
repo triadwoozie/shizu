@@ -298,20 +298,29 @@ wrap_app! {
                         Some(&CefString::from(joined.as_str())),
                     );
                 }
+                let force_vulkan = std::env::var("SHIZU_VULKAN").as_deref() == Ok("1");
                 let has_x11 = std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty());
                 let is_wayland_session =
                     std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty());
-                let use_x11_for_vulkan = cfg.experimental_webgpu
+                let use_x11_for_vulkan = force_vulkan
+                    && cfg.experimental_webgpu
                     && cfg.ozone_platform == crate::config::OzonePlatform::Auto
                     && is_wayland_session
                     && has_x11;
                 match cfg.ozone_platform {
                     crate::config::OzonePlatform::Auto if use_x11_for_vulkan => {
-                        // CEF renders windowless (OSR); use X11/XWayland when Vulkan is enabled
-                        // so WebGPU and WebGL contexts initialize cleanly instead of failing under Wayland.
+                        // Explicit SHIZU_VULKAN=1 opt-in: use X11/XWayland for Vulkan interop.
                         cmd.append_switch_with_value(
                             Some(&CefString::from("ozone-platform")),
                             Some(&CefString::from("x11")),
+                        );
+                    }
+                    crate::config::OzonePlatform::Auto if is_wayland_session => {
+                        // Prefer native Wayland + EGL/OpenGL (matches Firefox WebRender; avoids
+                        // XWayland overhead and GL<->Vulkan interop stalls on AMD/Mesa).
+                        cmd.append_switch_with_value(
+                            Some(&CefString::from("ozone-platform")),
+                            Some(&CefString::from("wayland")),
                         );
                     }
                     crate::config::OzonePlatform::Auto => {}
@@ -340,27 +349,26 @@ wrap_app! {
                     }
                     s.push_str(f);
                 };
-                let allow_vulkan = cfg.experimental_webgpu
+                let allow_vulkan = force_vulkan
+                    && cfg.experimental_webgpu
                     && (cfg.ozone_platform == crate::config::OzonePlatform::X11
                         || use_x11_for_vulkan
                         || !is_wayland_session);
-                if cfg.experimental_webgpu {
+                if cfg.experimental_webgpu && allow_vulkan {
                     cmd.append_switch(Some(&CefString::from("enable-unsafe-webgpu")));
-                    if allow_vulkan {
-                        push_feature(&mut features, "Vulkan");
-                        cmd.append_switch(Some(&CefString::from("ignore-gpu-blocklist")));
-                        if std::env::var("SHIZU_DMABUF").as_deref() == Ok("1") {
-                            cmd.append_switch(Some(&CefString::from(
-                                "enable-native-gpu-memory-buffers",
-                            )));
-                        }
-                        if std::env::var("SHIZU_ANGLE_VULKAN").as_deref() == Ok("1") {
-                            push_feature(&mut features, "DefaultANGLEVulkan,VulkanFromANGLE");
-                            cmd.append_switch_with_value(
-                                Some(&CefString::from("use-angle")),
-                                Some(&CefString::from("vulkan")),
-                            );
-                        }
+                    push_feature(&mut features, "Vulkan");
+                    cmd.append_switch(Some(&CefString::from("ignore-gpu-blocklist")));
+                    if std::env::var("SHIZU_DMABUF").as_deref() == Ok("1") {
+                        cmd.append_switch(Some(&CefString::from(
+                            "enable-native-gpu-memory-buffers",
+                        )));
+                    }
+                    if std::env::var("SHIZU_ANGLE_VULKAN").as_deref() == Ok("1") {
+                        push_feature(&mut features, "DefaultANGLEVulkan,VulkanFromANGLE");
+                        cmd.append_switch_with_value(
+                            Some(&CefString::from("use-angle")),
+                            Some(&CefString::from("vulkan")),
+                        );
                     }
                 }
                 if cfg.hardware_accel {
@@ -371,6 +379,17 @@ wrap_app! {
                     cmd.append_switch(Some(&CefString::from(
                         "enable-gpu-memory-buffer-video-frames",
                     )));
+                    #[cfg(target_os = "linux")]
+                    if !allow_vulkan {
+                        cmd.append_switch_with_value(
+                            Some(&CefString::from("use-gl")),
+                            Some(&CefString::from("angle")),
+                        );
+                        cmd.append_switch_with_value(
+                            Some(&CefString::from("use-angle")),
+                            Some(&CefString::from("gl-egl")),
+                        );
+                    }
                 } else {
                     cmd.append_switch(Some(&CefString::from("disable-gpu")));
                 }
