@@ -1258,35 +1258,11 @@ fn show_expanded_sidebar(
     {
         let ui = &mut row_ui;
         ui.spacing_mut().item_spacing.x = 4.0;
-        let compact_row = row_rect.width() < 208.0;
-        if !is_fullscreen {
-            if config.window_controls_position == crate::config::WindowControlsPosition::Left {
-                render_window_controls(
-                    ui,
-                    p,
-                    config.window_controls_style,
-                    config.window_controls_position,
-                    false,
-                    actions,
-                );
-            }
-        }
-
+        let compact_row = false;
         let left_end = ui.cursor().left();
-        let right_ctrl_w = if !is_fullscreen
-            && config.window_controls_position == crate::config::WindowControlsPosition::Right
-        {
-            if compact_row && config.window_controls_style == crate::config::WindowControlsStyle::Standard {
-                64.0
-            } else {
-                config.window_controls_style.reserved_width() + 2.0
-            }
-        } else {
-            0.0
-        };
-        let nav_w = if compact_row { 96.0 } else { 114.0 };
-        let right_reserve = nav_w + right_ctrl_w;
-        let drag_right = (row_rect.right() - right_reserve).max(left_end);
+        // Window controls float cleanly at the top-right corner on hover in VerticalSidebar mode.
+        let nav_w = 96.0;
+        let drag_right = (row_rect.right() - nav_w).max(left_end);
         if drag_right > left_end + 4.0 {
             let drag_rect = Rect::from_min_max(
                 pos2(left_end, row_rect.top()),
@@ -1306,38 +1282,8 @@ fn show_expanded_sidebar(
         }
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = if compact_row { 0.0 } else { 1.0 };
-            if !is_fullscreen
-                && config.window_controls_position == crate::config::WindowControlsPosition::Right
-            {
-                if compact_row && config.window_controls_style == crate::config::WindowControlsStyle::Standard {
-                    for (kind, tip, glyph, sz) in [
-                        (WindowControlKind::Close, "Close", IconKind::Close, 12.0),
-                        (WindowControlKind::Maximize, "Maximize / Restore", IconKind::Maximize, 10.5),
-                        (WindowControlKind::Minimize, "Minimize", IconKind::Minimize, 12.0),
-                    ] {
-                        let (r, resp) = ui.allocate_exact_size(Vec2::new(20.0, 20.0), Sense::click());
-                        let fg = if resp.hovered() { p.accent } else { p.text_secondary };
-                        icons::paint_sized(ui.painter(), r.center(), glyph, sz, fg);
-                        if resp.on_hover_text(tip).clicked() {
-                            match kind {
-                                WindowControlKind::Close => actions.push(UiAction::Quit),
-                                WindowControlKind::Minimize => actions.push(UiAction::MinimizeWindow),
-                                WindowControlKind::Maximize => actions.push(UiAction::ToggleMaximizeWindow),
-                            }
-                        }
-                    }
-                } else {
-                    render_window_controls(
-                        ui,
-                        p,
-                        config.window_controls_style,
-                        config.window_controls_position,
-                        true,
-                        actions,
-                    );
-                }
-            }
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let _ = compact_row;
             let active_loading = state
                 .active_tab_id()
                 .and_then(|id| state.tab(id))

@@ -4448,6 +4448,50 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
                             &mut actions,
                         );
                     }
+                    // Floating hover-only top-right window controls in VerticalSidebar mode.
+                    if !is_fullscreen && self.config.tab_layout == TabLayout::VerticalSidebar {
+                        let bounds = ui.ctx().content_rect();
+                        let hover_zone = Rect::from_min_max(
+                            egui::pos2(bounds.right() - 148.0, bounds.top()),
+                            egui::pos2(bounds.right(), bounds.top() + 52.0),
+                        );
+                        let near = ui
+                            .ctx()
+                            .pointer_latest_pos()
+                            .is_some_and(|pt| hover_zone.contains(pt));
+                        let fade = ui.ctx().animate_bool_with_time(
+                            Id::unique("floating_win_ctrl_fade"),
+                            near,
+                            0.14,
+                        );
+                        if fade > 0.02 {
+                            egui::Area::new(Id::unique("floating_win_controls"))
+                                .order(egui::Order::Tooltip)
+                                .fixed_pos(egui::pos2(bounds.right() - 14.0, bounds.top() + 14.0))
+                                .pivot(egui::Align2::RIGHT_TOP)
+                                .show(ui.ctx(), |ui| {
+                                    ui.set_opacity(fade);
+                                    egui::Frame::new()
+                                        .fill(modal_palette.popover_bg)
+                                        .stroke(egui::Stroke::new(1.0, modal_palette.border))
+                                        .corner_radius(egui::CornerRadius::same(10))
+                                        .inner_margin(egui::Margin::symmetric(6, 3))
+                                        .show(ui, |ui| {
+                                            ui.horizontal(|ui| {
+                                                ui.spacing_mut().item_spacing.x = 2.0;
+                                                ui::sidebar::render_window_controls(
+                                                    ui,
+                                                    &modal_palette,
+                                                    self.config.window_controls_style,
+                                                    self.config.window_controls_position,
+                                                    false,
+                                                    &mut actions,
+                                                );
+                                            });
+                                        });
+                                });
+                        }
+                    }
                     if let Some(prompt) = &self.permission_prompt {
                         let anchor = egui::pos2(
                             (self.viewport_rect.left() + 16.0).round(),
