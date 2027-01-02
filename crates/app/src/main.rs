@@ -5441,6 +5441,23 @@ fn main() {
     }
     install_panic_hook();
 
+    #[cfg(feature = "cef")]
+    if std::env::args().any(|a| a == "--raw-cef") {
+        let mut raw_url = "https://openai.com/index/introducing-gpt-6-3-astra/".to_owned();
+        let mut it = std::env::args().skip(1);
+        while let Some(arg) = it.next() {
+            if let Some(u) = arg.strip_prefix("--url=") {
+                raw_url = u.to_owned();
+            } else if arg == "--url" {
+                if let Some(u) = it.next() {
+                    raw_url = u;
+                }
+            }
+        }
+        cef_host::run_raw_window(&raw_url);
+        return;
+    }
+
     #[cfg(unix)]
     {
         let cli_url = std::env::args().skip(1).find_map(|arg| {

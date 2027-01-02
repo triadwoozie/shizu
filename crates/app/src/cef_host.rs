@@ -2772,6 +2772,68 @@ wrap_client! {
 /// Runs CEF's subprocess hook at the very top of `main()`.
 ///
 /// Returns `Some(exit_code)` if this process is a CEF child subprocess and should exit.
+/// Opens a bare native CEF window (no egui, no wgpu, no OSR readback) for performance comparison.
+pub fn run_raw_window(url: &str) {
+    wrap_life_span_handler! {
+        struct RawLifeSpanHandler {}
+        impl LifeSpanHandler {
+            fn on_before_close(&self, _browser: Option<&mut Browser>) {
+                quit_message_loop();
+            }
+        }
+    }
+    wrap_client! {
+        struct RawClient {
+            life_span: LifeSpanHandler,
+        }
+        impl Client {
+            fn life_span_handler(&self) -> Option<LifeSpanHandler> {
+                Some(self.life_span.clone())
+            }
+        }
+    }
+
+    let args = Args::new();
+    let mut app = BrowserCefApp::new();
+    let settings = Settings {
+        windowless_rendering_enabled: 0,
+        multi_threaded_message_loop: 0,
+        ..Default::default()
+    };
+    if initialize(
+        Some(args.as_main_args()),
+        Some(&settings),
+        Some(&mut app),
+        std::ptr::null_mut(),
+    ) == 0
+    {
+        eprintln!("[raw-cef] cef::initialize failed");
+        return;
+    }
+
+    let mut client = RawClient::new(RawLifeSpanHandler::new());
+    let wi = WindowInfo {
+        windowless_rendering_enabled: 0,
+        runtime_style: RuntimeStyle::ALLOY,
+        bounds: Rect {
+            x: 0,
+            y: 0,
+            width: 1440,
+            height: 900,
+        },
+        window_name: CefString::from("Shizu Raw CEF"),
+        ..Default::default()
+    };
+    let bs = BrowserSettings {
+        background_color: 0xFF00_0000,
+        ..Default::default()
+    };
+    let url_s = CefString::from(url);
+    browser_host_create_browser(Some(&wi), Some(&mut client), Some(&url_s), Some(&bs), None, None);
+    run_message_loop();
+    shutdown();
+}
+
 pub fn try_execute_subprocess() -> Option<i32> {
     let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
     let args = Args::new();
