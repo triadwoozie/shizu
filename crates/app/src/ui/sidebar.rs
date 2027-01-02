@@ -2070,16 +2070,20 @@ pub(crate) fn show_browser_menu(
                 });
         });
 
+    let area_rect = area_resp.response.rect;
+    ctx.data_mut(|d| d.insert_temp(Id::unique("browser_menu_rect"), area_rect));
+
     if *menu_open
         && crate::ui::should_dismiss_outside_click(
             ctx,
             menu_guard_id,
             true,
-            area_resp.response.rect,
+            area_rect,
             Some(trigger_rect),
         )
     {
         crate::ui::clear_popover_guard(ctx, menu_guard_id);
+        ctx.data_mut(|d| d.remove::<Rect>(Id::unique("browser_menu_rect")));
         *menu_open = false;
     }
 }
@@ -2087,16 +2091,24 @@ pub(crate) fn show_browser_menu(
 fn menu_row(ui: &mut Ui, p: &Palette, label: &str, shortcut: &str) -> egui::Response {
     let (rect, resp) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 28.0), Sense::click());
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
     let hover_t = ui.ctx().animate_bool_with_time(
         Id::unique(("bmenu_hover", label)),
         resp.hovered(),
         0.075,
     );
     if hover_t > 0.01 {
+        let hover_fill = if p.is_dark {
+            Color32::from_rgba_unmultiplied(255, 255, 255, 48)
+        } else {
+            Color32::from_rgba_unmultiplied(0, 0, 0, 24)
+        };
         ui.painter().rect_filled(
             rect,
             CornerRadius::same(6),
-            lerp_color(Color32::TRANSPARENT, p.surface_hover, hover_t),
+            lerp_color(Color32::TRANSPARENT, hover_fill, hover_t),
         );
     }
     ui.painter().text(

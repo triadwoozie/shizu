@@ -200,30 +200,14 @@ pub fn show_viewport(
                         );
                     }
                 }
-                if !is_fullscreen {
+                if !is_fullscreen && config.tab_layout != crate::config::TabLayout::HorizontalTopBar {
                     let border_stroke = Stroke::new(1.0, p.border);
-                    if config.tab_layout == crate::config::TabLayout::HorizontalTopBar {
-                        let p_in = 0.5;
-                        ui.painter().line_segment(
-                            [pos2(frame_rect.left() + p_in, frame_rect.top()), pos2(frame_rect.left() + p_in, frame_rect.bottom())],
-                            border_stroke,
-                        );
-                        ui.painter().line_segment(
-                            [pos2(frame_rect.right() - p_in, frame_rect.top()), pos2(frame_rect.right() - p_in, frame_rect.bottom())],
-                            border_stroke,
-                        );
-                        ui.painter().line_segment(
-                            [pos2(frame_rect.left(), frame_rect.bottom() - p_in), pos2(frame_rect.right(), frame_rect.bottom() - p_in)],
-                            border_stroke,
-                        );
-                    } else {
-                        ui.painter().rect_stroke(
-                            frame_rect,
-                            card_radius,
-                            border_stroke,
-                            egui::StrokeKind::Inside,
-                        );
-                    }
+                    ui.painter().rect_stroke(
+                        frame_rect,
+                        card_radius,
+                        border_stroke,
+                        egui::StrokeKind::Inside,
+                    );
                 }
                 if resp.hovered() {
                     ui.ctx().set_cursor_icon(webview_cursor);

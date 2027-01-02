@@ -227,7 +227,7 @@ pub fn show_topbar(
                     (10.0, max_url_w)
                 } else {
                     let uw = max_url_w.min(600.0);
-                    let mid_x = (left_end + right_start) * 0.5;
+                    let mid_x = row_rect.center().x;
                     let desired_left = (mid_x - uw * 0.5).round();
                     let clamped_left = desired_left
                         .max(left_end + 10.0)

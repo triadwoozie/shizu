@@ -3734,15 +3734,26 @@ impl BrowserApp {
             false
         };
 
+        let browser_menu_hit = if self.menu_open {
+            self.egui_ctx
+                .data(|d| d.get_temp::<Rect>(Id::unique("browser_menu_rect")))
+                .is_some_and(|r| r.contains(logical_pt))
+        } else {
+            self.egui_ctx
+                .data_mut(|d| d.remove::<Rect>(Id::unique("browser_menu_rect")));
+            false
+        };
+        let overlay_hit = ctx_menu_hit || browser_menu_hit;
+
         if let WindowEvent::MouseInput {
             state: ElementState::Pressed,
             button: MouseButton::Left,
             ..
         } = event
         {
-            // Never close the context menu or forward the click to CEF when pressing a menu item;
+            // Never close menus or forward clicks to CEF when pressing an overlay menu item;
             // let egui process the click release so the button's UiAction fires before dismissal.
-            if ctx_menu_hit {
+            if overlay_hit {
                 return;
             }
             self.left_button_down = true;
@@ -3768,7 +3779,7 @@ impl BrowserApp {
             ..
         } = event
         {
-            if ctx_menu_hit {
+            if overlay_hit {
                 return;
             }
             if in_viewport {
@@ -3781,9 +3792,13 @@ impl BrowserApp {
         } = event
         {
             self.left_button_down = false;
-            if ctx_menu_hit {
+            if overlay_hit {
                 return;
             }
+        }
+
+        if overlay_hit {
+            return;
         }
 
         #[cfg(feature = "cef")]
