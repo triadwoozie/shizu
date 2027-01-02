@@ -98,9 +98,8 @@ pub fn paint_stickers_backdrop(ctx: &egui::Context, config: &UiConfig, viewport_
         }
         let draw_w = (sticker.width_px as f32).clamp(24.0, 4096.0);
         let draw_h = draw_w * (th as f32 / tw as f32);
-        let cx = bounds.left() + bounds.width() * (sticker.x_milli as f32 / 1000.0);
-        let cy = bounds.top() + bounds.height() * (sticker.y_milli as f32 / 1000.0);
-        let img_rect = Rect::from_center_size(pos2(cx, cy), Vec2::new(draw_w, draw_h));
+        let center = sticker_center(sticker, bounds);
+        let img_rect = Rect::from_center_size(center, Vec2::new(draw_w, draw_h));
         let alpha = ((sticker.opacity_pct.clamp(10, 100) as f32 / 100.0) * 255.0).round() as u8;
         let tint = Color32::from_rgba_unmultiplied(255, 255, 255, alpha);
 
@@ -141,9 +140,8 @@ pub fn show_stickers_edit_overlay(
         }
         let draw_w = (sticker.width_px as f32).clamp(24.0, 4096.0);
         let draw_h = draw_w * (th as f32 / tw as f32);
-        let cx = bounds.left() + bounds.width() * (sticker.x_milli as f32 / 1000.0);
-        let cy = bounds.top() + bounds.height() * (sticker.y_milli as f32 / 1000.0);
-        let img_rect = Rect::from_center_size(pos2(cx, cy), Vec2::new(draw_w, draw_h));
+        let center = sticker_center(sticker, bounds);
+        let img_rect = Rect::from_center_size(center, Vec2::new(draw_w, draw_h));
 
         Area::new(Id::unique(("sticker_edit_box", idx)))
             .order(Order::Foreground)
@@ -202,20 +200,16 @@ pub fn show_stickers_edit_overlay(
                     if scroll.abs() > 0.1 {
                         let new_w = (draw_w + scroll * 3.0).clamp(24.0, 4096.0);
                         let new_h = new_w * aspect;
-                        // Keep top-left corner pinned while zooming with scroll wheel.
                         let anchor = ui
                             .ctx()
                             .data(|d| d.get_temp::<egui::Pos2>(resize_anchor_id))
                             .unwrap_or(img_rect.min);
-                        let ncx = anchor.x + new_w * 0.5;
-                        let ncy = anchor.y + new_h * 0.5;
                         next.width_px = new_w.round() as u16;
-                        next.x_milli = (((ncx - bounds.left()) / bounds.width()) * 1000.0)
-                            .clamp(0.0, 1000.0)
-                            .round() as u16;
-                        next.y_milli = (((ncy - bounds.top()) / bounds.height()) * 1000.0)
-                            .clamp(0.0, 1000.0)
-                            .round() as u16;
+                        write_sticker_center(
+                            &mut next,
+                            pos2(anchor.x + new_w * 0.5, anchor.y + new_h * 0.5),
+                            bounds,
+                        );
                         actions.push(UiAction::UpdateSticker {
                             index: idx,
                             sticker: next.clone(),
@@ -240,16 +234,12 @@ pub fn show_stickers_edit_overlay(
                     };
                     let new_w = (draw_w + delta).clamp(24.0, 4096.0);
                     let new_h = new_w * aspect;
-                    // Anchor resize cleanly at the captured top-left corner so rounding never drifts.
-                    let ncx = anchor.x + new_w * 0.5;
-                    let ncy = anchor.y + new_h * 0.5;
                     next.width_px = new_w.round() as u16;
-                    next.x_milli = (((ncx - bounds.left()) / bounds.width()) * 1000.0)
-                        .clamp(0.0, 1000.0)
-                        .round() as u16;
-                    next.y_milli = (((ncy - bounds.top()) / bounds.height()) * 1000.0)
-                        .clamp(0.0, 1000.0)
-                        .round() as u16;
+                    write_sticker_center(
+                        &mut next,
+                        pos2(anchor.x + new_w * 0.5, anchor.y + new_h * 0.5),
+                        bounds,
+                    );
                     actions.push(UiAction::UpdateSticker {
                         index: idx,
                         sticker: next,
@@ -259,14 +249,9 @@ pub fn show_stickers_edit_overlay(
                     ui.ctx()
                         .data_mut(|d| d.remove::<egui::Pos2>(resize_anchor_id));
                     let d = move_resp.drag_delta();
-                    let ncx = (cx + d.x).clamp(bounds.left(), bounds.right());
-                    let ncy = (cy + d.y).clamp(bounds.top(), bounds.bottom());
-                    next.x_milli = (((ncx - bounds.left()) / bounds.width()) * 1000.0)
-                        .clamp(0.0, 1000.0)
-                        .round() as u16;
-                    next.y_milli = (((ncy - bounds.top()) / bounds.height()) * 1000.0)
-                        .clamp(0.0, 1000.0)
-                        .round() as u16;
+                    let ncx = (center.x + d.x).clamp(bounds.left(), bounds.right());
+                    let ncy = (center.y + d.y).clamp(bounds.top(), bounds.bottom());
+                    write_sticker_center(&mut next, pos2(ncx, ncy), bounds);
                     actions.push(UiAction::UpdateSticker {
                         index: idx,
                         sticker: next,
@@ -325,6 +310,39 @@ pub fn show_stickers_edit_overlay(
         });
 }
 
+fn sticker_center(sticker: &ChromeSticker, bounds: Rect) -> egui::Pos2 {
+    let cx = match sticker.x_offset_px {
+        Some(off) if sticker.right_anchored => bounds.right() - off as f32,
+        Some(off) => bounds.left() + off as f32,
+        None => bounds.left() + bounds.width() * (sticker.x_milli as f32 / 1000.0),
+    };
+    let cy = match sticker.y_offset_px {
+        Some(off) => bounds.top() + off as f32,
+        None => bounds.top() + bounds.height() * (sticker.y_milli as f32 / 1000.0),
+    };
+    pos2(cx, cy)
+}
+
+fn write_sticker_center(next: &mut ChromeSticker, center: egui::Pos2, bounds: Rect) {
+    let right = center.x >= bounds.center().x;
+    next.right_anchored = right;
+    next.x_offset_px = Some(
+        (if right {
+            bounds.right() - center.x
+        } else {
+            center.x - bounds.left()
+        })
+        .round() as i32,
+    );
+    next.y_offset_px = Some((center.y - bounds.top()).round() as i32);
+    next.x_milli = (((center.x - bounds.left()) / bounds.width().max(1.0)) * 1000.0)
+        .clamp(0.0, 1000.0)
+        .round() as u16;
+    next.y_milli = (((center.y - bounds.top()) / bounds.height().max(1.0)) * 1000.0)
+        .clamp(0.0, 1000.0)
+        .round() as u16;
+}
+
 /// Convenience helper for building a newly added sticker positioned in the top-right chrome.
 pub fn new_default_sticker(path: String) -> ChromeSticker {
     ChromeSticker {
@@ -333,5 +351,8 @@ pub fn new_default_sticker(path: String) -> ChromeSticker {
         y_milli: 40,
         width_px: 220,
         opacity_pct: 90,
+        right_anchored: true,
+        x_offset_px: Some(130),
+        y_offset_px: Some(36),
     }
 }

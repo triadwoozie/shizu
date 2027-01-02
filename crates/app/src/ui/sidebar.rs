@@ -1428,18 +1428,68 @@ fn show_expanded_sidebar(
 
 const MEDIA_CTRL_RESERVE_H: f32 = 100.0;
 
-fn media_controller_reserved_height(ctx: &egui::Context, state: &BrowserState) -> f32 {
+fn resolve_media_tab(
+    ctx: &egui::Context,
+    state: &BrowserState,
+) -> Option<(TabId, String, String, bool, bool)> {
     let dismissed_id = Id::unique("media_ctrl_dismissed_tab");
+    let last_id = Id::unique("media_ctrl_last_tab");
     let dismissed_tab = ctx.data(|d| d.get_temp::<Option<u64>>(dismissed_id).flatten());
-    let has_media = state.workspaces().any(|ws| {
-        ws.tab_ids.iter().any(|&tid| {
-            state.tab(tid).is_some_and(|t| {
-                (t.protection.playing_audio || t.protection.is_muted)
-                    && dismissed_tab != Some(tid.0)
-            })
+
+    // First look for any tab actively playing audio (or muted while playing).
+    let active = state.workspaces().find_map(|ws| {
+        ws.tab_ids.iter().find_map(|&tid| {
+            let t = state.tab(tid)?;
+            if t.protection.playing_audio || t.protection.is_muted {
+                Some((
+                    tid,
+                    t.title.clone(),
+                    t.url.clone(),
+                    t.protection.is_muted,
+                    t.protection.playing_audio,
+                ))
+            } else {
+                None
+            }
         })
     });
-    if has_media {
+
+    if let Some((tid, title, url, is_muted, is_playing)) = active {
+        if dismissed_tab == Some(tid.0) {
+            return None;
+        }
+        ctx.data_mut(|d| d.insert_temp(last_id, Some(tid.0)));
+        return Some((tid, title, url, is_muted, is_playing));
+    }
+
+    // Keep showing the last media tab while it is paused so the user can hit Play again.
+    let last_tab = ctx.data(|d| d.get_temp::<Option<u64>>(last_id).flatten())?;
+    if dismissed_tab == Some(last_tab) {
+        return None;
+    }
+    let found = state.workspaces().find_map(|ws| {
+        ws.tab_ids.iter().find_map(|&tid| {
+            if tid.0 != last_tab {
+                return None;
+            }
+            let t = state.tab(tid)?;
+            Some((
+                tid,
+                t.title.clone(),
+                t.url.clone(),
+                t.protection.is_muted,
+                t.protection.playing_audio,
+            ))
+        })
+    });
+    if found.is_none() {
+        ctx.data_mut(|d| d.insert_temp::<Option<u64>>(last_id, None));
+    }
+    found
+}
+
+fn media_controller_reserved_height(ctx: &egui::Context, state: &BrowserState) -> f32 {
+    if resolve_media_tab(ctx, state).is_some() {
         MEDIA_CTRL_RESERVE_H
     } else {
         0.0
@@ -1455,27 +1505,12 @@ fn show_media_controller(
     actions: &mut Vec<UiAction>,
 ) {
     let dismissed_id = Id::unique("media_ctrl_dismissed_tab");
-    let dismissed_tab = ui
-        .ctx()
-        .data(|d| d.get_temp::<Option<u64>>(dismissed_id).flatten());
-    let media_tab = state.workspaces().find_map(|ws| {
-        ws.tab_ids.iter().find_map(|&tid| {
-            let t = state.tab(tid)?;
-            if (t.protection.playing_audio || t.protection.is_muted) && dismissed_tab != Some(tid.0)
-            {
-                Some((
-                    tid,
-                    t.title.clone(),
-                    t.url.clone(),
-                    t.protection.is_muted,
-                    t.protection.playing_audio,
-                ))
-            } else {
-                None
-            }
-        })
-    });
-    if let Some((mid, mtitle, murl, is_muted, is_playing)) = media_tab {
+    let last_id = Id::unique("media_ctrl_last_tab");
+    let Some((mid, mtitle, murl, is_muted, is_playing)) = resolve_media_tab(ui.ctx(), state)
+    else {
+        return;
+    };
+    {
         let mhost = extract_host(&murl).unwrap_or_default();
         Frame::new()
             .fill(Color32::from_rgba_unmultiplied(0x10, 0x10, 0x14, 232))
@@ -1515,8 +1550,10 @@ fn show_media_controller(
                             },
                         );
                         if xresp.clicked() {
-                            ui.ctx()
-                                .data_mut(|d| d.insert_temp(dismissed_id, Some(mid.0)));
+                            ui.ctx().data_mut(|d| {
+                                d.insert_temp(dismissed_id, Some(mid.0));
+                                d.insert_temp::<Option<u64>>(last_id, None);
+                            });
                         }
                     });
                 });
@@ -1533,15 +1570,15 @@ fn show_media_controller(
                     let t = ui.ctx().input(|i| i.time) as f32;
                     0.35 + 0.12 * (t * 1.4).sin()
                 } else {
-                    0.35
+                    0.22
                 };
                 ui.painter().rect_filled(
                     Rect::from_min_size(bar_r.min, Vec2::new(bar_w * pulse, 3.0)),
                     CornerRadius::same(2),
-                    p.accent,
+                    if is_playing { p.accent } else { p.text_discarded },
                 );
                 ui.add_space(5.0);
-                // Controls row: favicon left, mute toggle right
+                // Controls row: favicon left, play/pause + mute toggle right
                 ui.horizontal(|ui| {
                     let icon_r = Rect::from_min_size(ui.cursor().min, Vec2::splat(16.0));
                     ui.advance_cursor_after_rect(icon_r);
@@ -1587,6 +1624,42 @@ fn show_media_controller(
                             .clicked()
                         {
                             actions.push(UiAction::ToggleMuteTab(mid));
+                        }
+                        ui.add_space(4.0);
+                        let (pr, presp) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
+                        let pp_col = if presp.hovered() {
+                            p.accent
+                        } else {
+                            p.text_primary
+                        };
+                        let c = pr.center();
+                        if is_playing {
+                            ui.painter().rect_filled(
+                                Rect::from_center_size(pos2(c.x - 3.0, c.y), Vec2::new(2.8, 10.5)),
+                                CornerRadius::same(1),
+                                pp_col,
+                            );
+                            ui.painter().rect_filled(
+                                Rect::from_center_size(pos2(c.x + 3.0, c.y), Vec2::new(2.8, 10.5)),
+                                CornerRadius::same(1),
+                                pp_col,
+                            );
+                        } else {
+                            ui.painter().add(egui::Shape::convex_polygon(
+                                vec![
+                                    pos2(c.x - 4.0, c.y - 5.5),
+                                    pos2(c.x + 5.5, c.y),
+                                    pos2(c.x - 4.0, c.y + 5.5),
+                                ],
+                                pp_col,
+                                Stroke::NONE,
+                            ));
+                        }
+                        if presp
+                            .on_hover_text(if is_playing { "Pause" } else { "Play" })
+                            .clicked()
+                        {
+                            actions.push(UiAction::ToggleMediaPlayPause(mid));
                         }
                     });
                 });

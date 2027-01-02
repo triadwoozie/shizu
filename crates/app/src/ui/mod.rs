@@ -338,6 +338,7 @@ pub enum UiAction {
     UnpinEssential(TabId),
     DuplicateTab(TabId),
     ToggleMuteTab(TabId),
+    ToggleMediaPlayPause(TabId),
     OpenInternal {
         url: &'static str,
         title: &'static str,

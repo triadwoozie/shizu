@@ -2440,6 +2440,15 @@ impl BrowserApp {
                         changed = true;
                     }
                 }
+                UiAction::ToggleMediaPlayPause(tab_id) => {
+                    #[cfg(feature = "cef")]
+                    if let Some(cef) = &self.cef_host {
+                        let js = "(function(){var els=document.querySelectorAll('video,audio');var any=false;for(var i=0;i<els.length;i++){if(!els[i].paused&&!els[i].ended){els[i].pause();any=true;}}if(!any&&els.length>0){els[0].play().catch(function(){});}})();";
+                        cef.execute_js(tab_id, js);
+                    }
+                    #[cfg(not(feature = "cef"))]
+                    let _ = tab_id;
+                }
                 UiAction::ToggleMuteTab(tab_id) => {
                     if let Some(tab) = self.state.tab_mut(tab_id) {
                         let next_muted = !tab.protection.is_muted;

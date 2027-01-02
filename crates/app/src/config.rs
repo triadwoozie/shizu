@@ -1280,6 +1280,14 @@ pub struct ChromeSticker {
     pub width_px: u16,
     /// Opacity percentage (`10..=100`).
     pub opacity_pct: u8,
+    /// When set, pins the sticker center at a fixed pixel offset from the left or right edge
+    /// (so resizing/tiling the window never makes the sticker drift).
+    #[serde(default)]
+    pub right_anchored: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x_offset_px: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y_offset_px: Option<i32>,
 }
 
 /// Network proxy routing mode for CEF.
