@@ -4267,6 +4267,17 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
                                     ui.ctx().request_repaint_after(Duration::from_millis(16));
                                 }
                             }
+                            let center = self.adaptive_current[4];
+                            ui.ctx().data_mut(|d| {
+                                d.insert_temp(
+                                    Id::unique("adaptive_current_rgb"),
+                                    [
+                                        center[0].clamp(0.0, 255.0).round() as u8,
+                                        center[1].clamp(0.0, 255.0).round() as u8,
+                                        center[2].clamp(0.0, 255.0).round() as u8,
+                                    ],
+                                );
+                            });
                             paint_adaptive_gradient(ui.ctx(), &self.adaptive_current, grad_alpha);
                         } else {
                             paint_zen_gradient_with_custom(
@@ -4482,7 +4493,7 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
                         .egui_ctx
                         .data(|d| d.get_temp::<bool>(Id::unique("sidebar_drag_resizing")).unwrap_or(false));
                     let debounce = if is_resizing {
-                        Duration::from_millis(16)
+                        Duration::from_millis(120)
                     } else {
                         Duration::from_millis(45)
                     };
@@ -4494,7 +4505,11 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
                     ) {
                         cef.resize(rw, rh, rscale);
                     }
-                    let fade_alpha = self.cef_resize.fade_alpha(now);
+                    let fade_alpha = if is_resizing {
+                        0.0
+                    } else {
+                        self.cef_resize.fade_alpha(now)
+                    };
                     self.egui_ctx.data_mut(|d| {
                         d.insert_temp(Id::unique("viewport_resize_fade"), fade_alpha);
                     });

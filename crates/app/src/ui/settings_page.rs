@@ -361,6 +361,39 @@ fn show_selected_category(
     page_state: &mut InternalPageState,
     actions: &mut Vec<UiAction>,
 ) {
+    // Animate category switch with smooth fade + subtle vertical slide, and give dropdowns a crisp box.
+    let anim_cat_id = Id::unique("settings_last_cat");
+    let anim_time_id = Id::unique("settings_cat_changed_at");
+    let now = ui.ctx().input(|i| i.time);
+    let last_cat = ui.ctx().data(|d| d.get_temp::<u8>(anim_cat_id).unwrap_or(cat as u8));
+    let mut changed_at = ui.ctx().data(|d| d.get_temp::<f64>(anim_time_id).unwrap_or(now - 1.0));
+    if last_cat != cat as u8 {
+        changed_at = now;
+        ui.ctx().data_mut(|d| {
+            d.insert_temp(anim_cat_id, cat as u8);
+            d.insert_temp(anim_time_id, changed_at);
+        });
+    }
+    let t = ((now - changed_at) / 0.18).clamp(0.0, 1.0) as f32;
+    let ease = 1.0 - (1.0 - t).powi(3);
+    if t < 1.0 {
+        ui.ctx().request_repaint();
+    }
+    ui.set_opacity(0.25 + 0.75 * ease);
+    ui.add_space((1.0 - ease) * 8.0);
+
+    {
+        let w = &mut ui.style_mut().visuals.widgets;
+        w.inactive.bg_fill = p.surface_elevated;
+        w.inactive.weak_bg_fill = p.surface_elevated;
+        w.inactive.bg_stroke = Stroke::new(1.0, p.border_contrast);
+        w.inactive.corner_radius = CornerRadius::same(crate::theme::CHROME_RADIUS);
+        w.hovered.bg_fill = p.surface_hover;
+        w.hovered.weak_bg_fill = p.surface_hover;
+        w.hovered.bg_stroke = Stroke::new(1.0, p.border_contrast);
+        w.hovered.corner_radius = CornerRadius::same(crate::theme::CHROME_RADIUS);
+    }
+
     ui.label(
         RichText::new(cat.label())
             .size(16.0)

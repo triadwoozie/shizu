@@ -29,8 +29,8 @@ pub const SIDEBAR_PADDING: f32 = 10.0;
 
 pub const NAV_ROW_HEIGHT: f32 = 28.0;
 pub const TAB_STRIP_HEIGHT: f32 = 36.0;
-pub const NAV_TOOLBAR_HEIGHT: f32 = 42.0;
-pub const URL_PILL_HEIGHT: f32 = 30.0;
+pub const NAV_TOOLBAR_HEIGHT: f32 = 46.0;
+pub const URL_PILL_HEIGHT: f32 = 34.0;
 pub const BOOKMARKS_BAR_HEIGHT: f32 = 30.0;
 #[allow(dead_code)]
 pub const ICON_BUTTON_SIZE: f32 = 26.0;
@@ -60,8 +60,8 @@ impl LayoutMetrics {
         match density {
             crate::config::UiDensity::Tight => Self {
                 tab_strip_height: 30.0,
-                nav_toolbar_height: 34.0,
-                url_pill_height: 26.0,
+                nav_toolbar_height: 36.0,
+                url_pill_height: 28.0,
                 bookmarks_bar_height: 26.0,
                 tab_row_height: 28.0,
                 menu_row_height: 24.0,
@@ -86,8 +86,8 @@ impl LayoutMetrics {
             },
             crate::config::UiDensity::Relaxed => Self {
                 tab_strip_height: 40.0,
-                nav_toolbar_height: 46.0,
-                url_pill_height: 34.0,
+                nav_toolbar_height: 48.0,
+                url_pill_height: 36.0,
                 bookmarks_bar_height: 34.0,
                 tab_row_height: 38.0,
                 menu_row_height: 32.0,
@@ -216,6 +216,19 @@ impl Palette {
             d.get_temp::<std::sync::Arc<crate::fx_theme::FxTheme>>(egui::Id::unique("active_fx_theme"))
         }) {
             return fx.apply_to_palette(base);
+        }
+        if config.adaptive_gradient {
+            if let Some(rgb) = ctx.data(|d| d.get_temp::<[u8; 3]>(egui::Id::unique("adaptive_current_rgb"))) {
+                let mut pal = base;
+                let alpha = pal.popover_bg.a();
+                pal.popover_bg = Color32::from_rgba_unmultiplied(
+                    rgb[0].saturating_add(10),
+                    rgb[1].saturating_add(10),
+                    rgb[2].saturating_add(12),
+                    alpha,
+                );
+                return pal;
+            }
         }
         if base.is_dark {
             return base.with_gradient(config.gradient_theme, config.accent);

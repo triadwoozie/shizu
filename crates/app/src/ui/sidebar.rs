@@ -133,8 +133,8 @@ pub fn show_sidebar(
     if !config.sidebar_collapsed {
         let r = panel_resp.response.rect;
         let handle_rect = Rect::from_min_max(
-            pos2(r.right() - 3.0, r.top() + 8.0),
-            pos2(r.right() + 5.0, r.bottom() - 8.0),
+            pos2(r.right(), r.top() + 8.0),
+            pos2(r.right() + 8.0, r.bottom() - 8.0),
         );
         let h_resp = ui.interact(
             handle_rect,
@@ -143,8 +143,9 @@ pub fn show_sidebar(
         );
         if h_resp.hovered() || h_resp.dragged() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+            let line_x = (r.right() + 4.0).round();
             ui.ctx().layer_painter(egui::LayerId::new(Order::Foreground, Id::unique("vrail_resize_line"))).line_segment(
-                [pos2(r.right().round(), r.top() + 12.0), pos2(r.right().round(), r.bottom() - 12.0)],
+                [pos2(line_x, r.top() + 12.0), pos2(line_x, r.bottom() - 12.0)],
                 Stroke::new(2.0, p.accent),
             );
         }
@@ -833,8 +834,8 @@ pub fn show_vertical_tab_rail(
     if !config.sidebar_collapsed {
         let r = panel_resp.response.rect;
         let handle_rect = Rect::from_min_max(
-            pos2(r.right() - 3.0, r.top() + 8.0),
-            pos2(r.right() + 5.0, r.bottom() - 8.0),
+            pos2(r.right(), r.top() + 8.0),
+            pos2(r.right() + 8.0, r.bottom() - 8.0),
         );
         let h_resp = ui.interact(
             handle_rect,
@@ -843,8 +844,9 @@ pub fn show_vertical_tab_rail(
         );
         if h_resp.hovered() || h_resp.dragged() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+            let line_x = (r.right() + 4.0).round();
             ui.ctx().layer_painter(egui::LayerId::new(Order::Foreground, Id::unique("vrail_resize_line"))).line_segment(
-                [pos2(r.right().round(), r.top() + 12.0), pos2(r.right().round(), r.bottom() - 12.0)],
+                [pos2(line_x, r.top() + 12.0), pos2(line_x, r.bottom() - 12.0)],
                 Stroke::new(2.0, p.accent),
             );
         }

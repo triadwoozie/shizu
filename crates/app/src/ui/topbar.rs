@@ -226,7 +226,7 @@ pub fn show_topbar(
                 let (lead_gap, url_w) = if config.wide_address_bar {
                     (10.0, max_url_w)
                 } else {
-                    let uw = max_url_w.min(600.0);
+                    let uw = max_url_w.min(660.0);
                     let mid_x = row_rect.center().x;
                     let desired_left = (mid_x - uw * 0.5).round();
                     let clamped_left = desired_left
