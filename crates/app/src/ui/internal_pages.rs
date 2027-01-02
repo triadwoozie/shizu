@@ -1338,14 +1338,14 @@ fn show_welcome_page(
         ui.painter().text(
             pos2(center.x, center.y - 24.0),
             Align2::CENTER_CENTER,
-            "Browse lighter.",
+            "Welcome to",
             FontId::proportional(38.0),
             headline_color,
         );
         ui.painter().text(
             pos2(center.x, center.y + 22.0),
             Align2::CENTER_CENTER,
-            "Think clearer.",
+            "Shizu.",
             FontId::proportional(38.0),
             headline_color,
         );
