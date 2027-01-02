@@ -722,6 +722,16 @@ fn show_context_menu(
                             actions.push(UiAction::ContextSaveImage(menu.src_url.clone()));
                             *slot = None;
                         }
+                        if (menu.src_url.starts_with("http://")
+                            || menu.src_url.starts_with("https://"))
+                            && ctx_item(ui, p, "Search image with Google Lens").clicked()
+                        {
+                            let encoded = crate::session::percent_encode_query(&menu.src_url);
+                            actions.push(UiAction::OpenNewTabWithUrl(format!(
+                                "https://lens.google.com/uploadbyurl?url={encoded}"
+                            )));
+                            *slot = None;
+                        }
                         ui.separator();
                     }
 

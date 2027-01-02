@@ -9,6 +9,7 @@ mod backup;
 mod config;
 mod favicons;
 mod fx_theme;
+mod importer;
 mod ipc;
 mod platform;
 mod retro_audio;
@@ -984,6 +985,11 @@ impl BrowserApp {
             if let Some(pl) = upd.pointer_lock {
                 if active_id == Some(upd.tab_id) {
                     pointer_lock_req = Some(pl);
+                }
+            }
+            if let Some(playing) = upd.playing_audio {
+                if let Some(tab) = self.state.tab_mut(upd.tab_id) {
+                    tab.protection.playing_audio = playing;
                 }
             }
             if let Some(err) = upd.offline_error {
@@ -3206,6 +3212,102 @@ impl BrowserApp {
                     #[cfg(feature = "cef")]
                     if let (Some(cef), Some(tab_id)) = (&self.cef_host, self.state.active_tab_id()) {
                         cef.open_devtools(tab_id);
+                    }
+                }
+                UiAction::RefreshBrowserProfiles => {
+                    self.page_state.detected_profiles = importer::detect_browser_profiles();
+                    self.page_state.detected_profiles_loaded = true;
+                    if self.page_state.import_selected_idx
+                        >= self.page_state.detected_profiles.len()
+                    {
+                        self.page_state.import_selected_idx = 0;
+                    }
+                    self.page_state.import_status = format!(
+                        "Found {} browser profile(s).",
+                        self.page_state.detected_profiles.len()
+                    );
+                }
+                UiAction::ImportFromBrowser {
+                    profile_idx,
+                    bookmarks,
+                    history,
+                    tabs,
+                    cookies,
+                    passwords,
+                } => {
+                    if let Some(profile) =
+                        self.page_state.detected_profiles.get(profile_idx).cloned()
+                    {
+                        let bundle = importer::import_from_profile(
+                            &profile,
+                            importer::ImportOptions {
+                                bookmarks,
+                                history,
+                                tabs,
+                                cookies,
+                                passwords,
+                            },
+                        );
+
+                        if bookmarks && !bundle.bookmarks.is_empty() {
+                            let added =
+                                importer::merge_bookmarks(&mut self.bookmarks, &bundle.bookmarks);
+                            if added > 0 {
+                                storage::save_bookmarks(&self.bookmarks);
+                            }
+                        }
+                        if history && !bundle.history.is_empty() {
+                            let added =
+                                importer::merge_history(&mut self.history, &bundle.history);
+                            if added > 0 {
+                                storage::save_history(&self.history);
+                            }
+                        }
+                        if tabs && !bundle.tabs.is_empty() {
+                            let ws = self.state.active_workspace_id();
+                            for t in &bundle.tabs {
+                                self.state.open_tab(ws, t.title.clone(), t.url.clone(), false);
+                            }
+                            self.persist_session();
+                        }
+                        let cookies_applied = if cookies && !bundle.cookies.is_empty() {
+                            #[cfg(feature = "cef")]
+                            {
+                                self.cef_host
+                                    .as_ref()
+                                    .map(|cef| cef.import_cookies(&bundle.cookies))
+                            }
+                            #[cfg(not(feature = "cef"))]
+                            {
+                                Some(0)
+                            }
+                        } else {
+                            None
+                        };
+                        if passwords && !bundle.credentials.is_empty() {
+                            let mut existing: std::collections::HashSet<(String, String)> = self
+                                .credentials
+                                .iter()
+                                .map(|c| (c.origin.clone(), c.username.clone()))
+                                .collect();
+                            let mut added = 0;
+                            for c in &bundle.credentials {
+                                if existing.insert((c.origin.clone(), c.username.clone())) {
+                                    self.credentials.push(c.clone());
+                                    added += 1;
+                                }
+                            }
+                            if added > 0 {
+                                storage::save_credentials(&self.credentials);
+                            }
+                        }
+
+                        let mut msg = bundle.summary_line(cookies_applied);
+                        if !bundle.warnings.is_empty() {
+                            msg.push(' ');
+                            msg.push_str(&bundle.warnings.join(" "));
+                        }
+                        self.page_state.import_status = msg;
                     }
                 }
                 UiAction::OpenDownloadFile(path) => {

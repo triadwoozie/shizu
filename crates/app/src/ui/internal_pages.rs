@@ -181,6 +181,15 @@ pub struct InternalPageState {
     pub mods_filter: String,
     pub mods_category: String,
     pub reset_confirm: bool,
+    pub detected_profiles: Vec<crate::importer::BrowserProfile>,
+    pub detected_profiles_loaded: bool,
+    pub import_selected_idx: usize,
+    pub import_bookmarks: bool,
+    pub import_history: bool,
+    pub import_tabs: bool,
+    pub import_cookies: bool,
+    pub import_passwords: bool,
+    pub import_status: String,
 }
 
 impl Default for InternalPageState {
@@ -228,6 +237,15 @@ impl Default for InternalPageState {
             mods_filter: String::new(),
             mods_category: "All".to_owned(),
             reset_confirm: false,
+            detected_profiles: Vec::new(),
+            detected_profiles_loaded: false,
+            import_selected_idx: 0,
+            import_bookmarks: true,
+            import_history: true,
+            import_tabs: true,
+            import_cookies: true,
+            import_passwords: true,
+            import_status: String::new(),
         }
     }
 }

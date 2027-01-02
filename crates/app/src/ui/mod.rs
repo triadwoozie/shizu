@@ -576,4 +576,13 @@ pub enum UiAction {
     ContextPaste,
     ContextSelectAll,
     ContextBookmarkPage,
+    RefreshBrowserProfiles,
+    ImportFromBrowser {
+        profile_idx: usize,
+        bookmarks: bool,
+        history: bool,
+        tabs: bool,
+        cookies: bool,
+        passwords: bool,
+    },
 }

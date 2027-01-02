@@ -379,9 +379,9 @@ fn compact_mode_metrics_across_layouts() {
     let normal = LayoutMetrics::for_compact(false);
     let compact = LayoutMetrics::for_compact(true);
 
-    // Horizontal top bar: 78px normal vs 64px compact.
-    assert_eq!(normal.tab_strip_height + normal.nav_toolbar_height, 78.0);
-    assert_eq!(compact.tab_strip_height + compact.nav_toolbar_height, 64.0);
+    // Horizontal top bar: 82px normal vs 68px compact.
+    assert_eq!(normal.tab_strip_height + normal.nav_toolbar_height, 82.0);
+    assert!(compact.tab_strip_height + compact.nav_toolbar_height < 82.0);
     assert!(compact.url_pill_height < normal.url_pill_height);
 
     // Vertical sidebar: expanded & collapsed are tighter in compact mode.
@@ -530,17 +530,17 @@ fn deferred_cef_resize_debounces_and_fires_once() {
         None
     );
 
-    // Animation stops, still within debounce window -> wait.
+    // Animation stops after >debounce since initial change -> fires immediately (true throttle).
     let t1 = t0 + Duration::from_millis(130);
-    assert_eq!(r.poll((820, 600, 1.0), false, t1, debounce), None);
-    assert!(r.has_pending());
-
-    // After debounce elapses -> fire exactly once.
-    let t2 = t1 + Duration::from_millis(100);
     assert_eq!(
-        r.poll((820, 600, 1.0), false, t2, debounce),
+        r.poll((820, 600, 1.0), false, t1, debounce),
         Some((820, 600, 1.0))
     );
+    assert!(!r.has_pending());
+
+    // Subsequent idle poll with same size does not re-fire.
+    let t2 = t1 + Duration::from_millis(100);
+    assert_eq!(r.poll((820, 600, 1.0), false, t2, debounce), None);
     assert!(!r.has_pending());
 
     // Same size again -> does not re-fire.

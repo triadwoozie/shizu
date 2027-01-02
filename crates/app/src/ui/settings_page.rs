@@ -307,7 +307,7 @@ fn show_search_results(
     let mut matched = 0usize;
     for &cat in SettingsCategory::ALL {
         let hay = match cat {
-            SettingsCategory::GetStarted => "get started startup restore session home url",
+            SettingsCategory::GetStarted => "get started startup restore session home url import browser helium zen firefox chrome chromium brave vivaldi cookies tabs bookmarks history passwords logins",
             SettingsCategory::Profiles => "profiles account switch create rename delete separate cookies data",
             SettingsCategory::Appearance => "appearance layout sidebar topbar theme firefox color theme.zip overlay gradient adaptive custom dark light accent bookmarks home autocomplete history tabs zoom compact full url wide address bar",
             SettingsCategory::Shields => "shields adblock tracker cosmetic allowlist filter lists cache",
@@ -993,6 +993,103 @@ fn show_cat_get_started(
                         .desired_width(200.0),
                 );
             });
+        }
+    });
+
+    ui.add_space(16.0);
+    if !page_state.detected_profiles_loaded {
+        page_state.detected_profiles = crate::importer::detect_browser_profiles();
+        page_state.detected_profiles_loaded = true;
+        if page_state.import_selected_idx >= page_state.detected_profiles.len() {
+            page_state.import_selected_idx = 0;
+        }
+    }
+
+    settings_card(ui, p, |ui| {
+        settings_row(
+            ui,
+            p,
+            "Import from another browser",
+            Some("Directly import bookmarks, history, open tabs, cookies, and logins from Firefox, Zen, Helium, or Chromium browsers."),
+            |ui| {
+                if action_button(ui, p, "Rescan", false).clicked() {
+                    actions.push(UiAction::RefreshBrowserProfiles);
+                }
+            },
+        );
+        row_divider(ui, p);
+
+        if page_state.detected_profiles.is_empty() {
+            settings_row(
+                ui,
+                p,
+                "No browser profiles detected",
+                Some("Looked in ~/.config/{net.imput.helium,zen,google-chrome,chromium,BraveSoftware,vivaldi} and ~/.mozilla/firefox."),
+                |_ui| {},
+            );
+        } else {
+            let sel = page_state
+                .import_selected_idx
+                .min(page_state.detected_profiles.len() - 1);
+            page_state.import_selected_idx = sel;
+            let selected_label = page_state.detected_profiles[sel].display_label();
+
+            settings_row(ui, p, "Source profile", None, |ui| {
+                ComboBox::from_id_salt(Id::unique("combo_import_profile"))
+                    .selected_text(selected_label)
+                    .width(240.0)
+                    .show_ui(ui, |ui| {
+                        for (idx, prof) in page_state.detected_profiles.iter().enumerate() {
+                            ui.selectable_value(
+                                &mut page_state.import_selected_idx,
+                                idx,
+                                prof.display_label(),
+                            );
+                        }
+                    });
+            });
+            row_divider(ui, p);
+
+            ui.horizontal_wrapped(|ui| {
+                ui.add_space(16.0);
+                ui.checkbox(&mut page_state.import_bookmarks, "Bookmarks");
+                ui.checkbox(&mut page_state.import_history, "History");
+                ui.checkbox(&mut page_state.import_tabs, "Open tabs");
+                ui.checkbox(&mut page_state.import_cookies, "Cookies");
+                ui.checkbox(&mut page_state.import_passwords, "Logins");
+            });
+            ui.add_space(10.0);
+
+            settings_row(ui, p, "", None, |ui| {
+                let any = page_state.import_bookmarks
+                    || page_state.import_history
+                    || page_state.import_tabs
+                    || page_state.import_cookies
+                    || page_state.import_passwords;
+                if ui.add_enabled_ui(any, |ui| action_button(ui, p, "Import now", true)).inner.clicked() {
+                    actions.push(UiAction::ImportFromBrowser {
+                        profile_idx: page_state.import_selected_idx,
+                        bookmarks: page_state.import_bookmarks,
+                        history: page_state.import_history,
+                        tabs: page_state.import_tabs,
+                        cookies: page_state.import_cookies,
+                        passwords: page_state.import_passwords,
+                    });
+                }
+            });
+        }
+
+        if !page_state.import_status.is_empty() {
+            row_divider(ui, p);
+            ui.horizontal_wrapped(|ui| {
+                ui.add_space(16.0);
+                ui.label(
+                    egui::RichText::new(&page_state.import_status)
+                        .size(12.0)
+                        .color(p.text_secondary),
+                );
+            });
+            ui.add_space(8.0);
         }
     });
 }

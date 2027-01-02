@@ -153,6 +153,7 @@ pub struct CefTabUpdate {
     pub favicon_url: Option<String>,
     pub pointer_lock: Option<bool>,
     pub fullscreen: Option<bool>,
+    pub playing_audio: Option<bool>,
 }
 
 #[derive(Default)]
@@ -176,6 +177,7 @@ struct TabBrowser {
     pending_context_menu: Option<ContextMenuInfo>,
     pending_pointer_lock: Option<bool>,
     pending_fullscreen: Option<bool>,
+    pending_playing_audio: Option<bool>,
 }
 
 #[derive(Default)]
@@ -348,14 +350,16 @@ wrap_app! {
                         push_feature(&mut features, "Vulkan");
                         cmd.append_switch(Some(&CefString::from("ignore-gpu-blocklist")));
                         if std::env::var("SHIZU_DMABUF").as_deref() == Ok("1") {
+                            cmd.append_switch(Some(&CefString::from(
+                                "enable-native-gpu-memory-buffers",
+                            )));
+                        }
+                        if std::env::var("SHIZU_ANGLE_VULKAN").as_deref() == Ok("1") {
                             push_feature(&mut features, "DefaultANGLEVulkan,VulkanFromANGLE");
                             cmd.append_switch_with_value(
                                 Some(&CefString::from("use-angle")),
                                 Some(&CefString::from("vulkan")),
                             );
-                            cmd.append_switch(Some(&CefString::from(
-                                "enable-native-gpu-memory-buffers",
-                            )));
                         }
                     }
                 }
@@ -363,6 +367,10 @@ wrap_app! {
                     cmd.append_switch(Some(&CefString::from("ignore-gpu-blocklist")));
                     cmd.append_switch(Some(&CefString::from("enable-gpu-rasterization")));
                     cmd.append_switch(Some(&CefString::from("enable-zero-copy")));
+                    cmd.append_switch(Some(&CefString::from("enable-accelerated-2d-canvas")));
+                    cmd.append_switch(Some(&CefString::from(
+                        "enable-gpu-memory-buffer-video-frames",
+                    )));
                 } else {
                     cmd.append_switch(Some(&CefString::from("disable-gpu")));
                 }
@@ -800,6 +808,17 @@ wrap_display_handler! {
                     self.shared.notify_if_active(self.tab_id);
                     return 1;
                 }
+                if let Some(rest) = text.strip_prefix("__SHIZU_MEDIA__:") {
+                    let playing = rest.trim() == "1";
+                    {
+                        let mut guard = self.shared.inner.lock().unwrap();
+                        if let Some(tb) = guard.tabs.get_mut(&self.tab_id) {
+                            tb.pending_playing_audio = Some(playing);
+                        }
+                    }
+                    self.shared.notify_if_active(self.tab_id);
+                    return 1;
+                }
             }
             0
         }
@@ -890,6 +909,9 @@ wrap_load_handler! {
             // Inject minimal autohiding overlay scrollbar CSS (Chromium Linux ignores OverlayScrollbar flag).
             let sb_js = "(function(){if(document.getElementById('__shizu_sb'))return;var s=document.createElement('style');s.id='__shizu_sb';s.textContent='::-webkit-scrollbar{width:6px;height:6px;background:transparent!important}::-webkit-scrollbar-track{background:transparent!important}::-webkit-scrollbar-button{display:none!important;width:0!important;height:0!important}::-webkit-scrollbar-corner{background:transparent!important}::-webkit-scrollbar-thumb{background:transparent;border-radius:99px}html:hover ::-webkit-scrollbar-thumb,body:hover ::-webkit-scrollbar-thumb{background:rgba(145,145,160,0.38)}::-webkit-scrollbar-thumb:hover{background:rgba(185,185,200,0.68)}';(document.head||document.documentElement).appendChild(s);})();";
             frame.execute_java_script(Some(&CefString::from(sb_js)), None, 0);
+            // Lightweight media-playing observer so the sidebar Media Controller lights up automatically without hijacking audio output.
+            let media_js = "(function(){if(window.__shizuMediaObs)return;window.__shizuMediaObs=1;var last=-1;function check(){var els=document.querySelectorAll('video,audio');var p=0;for(var i=0;i<els.length;i++){var e=els[i];if(!e.paused&&!e.ended&&e.readyState>2){p=1;break;}}if(p!==last){last=p;console.log('__SHIZU_MEDIA__:'+p);}}['play','pause','ended','emptied','playing','waiting'].forEach(function(ev){document.addEventListener(ev,check,true);});setInterval(check,1500);check();})();";
+            frame.execute_java_script(Some(&CefString::from(media_js)), None, 0);
         }
 
         fn on_load_error(
@@ -2974,6 +2996,44 @@ impl CefHost {
         }
     }
 
+    /// Writes imported cookies into CEF's global cookie store.
+    pub fn import_cookies(&self, cookies: &[crate::importer::ImportedCookie]) -> usize {
+        const WEBKIT_EPOCH_DIFF_SECS: i64 = 11_644_473_600;
+        let Some(mgr) = cookie_manager_get_global_manager(None) else {
+            return 0;
+        };
+        let mut applied = 0usize;
+        for c in cookies {
+            let domain = c.host.trim();
+            if domain.is_empty() || c.name.is_empty() {
+                continue;
+            }
+            let url_host = domain.trim_start_matches('.');
+            let scheme = if c.secure { "https" } else { "http" };
+            let url = CefString::from(format!("{scheme}://{url_host}{}", c.path).as_str());
+            let (has_expires, expires_val) = match c.expires_unix {
+                Some(unix) if unix > 0 => (1, (unix + WEBKIT_EPOCH_DIFF_SECS) * 1_000_000),
+                _ => (0, 0),
+            };
+            let cookie = Cookie {
+                size: std::mem::size_of::<Cookie>(),
+                name: CefString::from(c.name.as_str()),
+                value: CefString::from(c.value.as_str()),
+                domain: CefString::from(domain),
+                path: CefString::from(c.path.as_str()),
+                secure: i32::from(c.secure),
+                httponly: i32::from(c.http_only),
+                has_expires,
+                expires: Basetime { val: expires_val },
+                ..Default::default()
+            };
+            if mgr.set_cookie(Some(&url), Some(&cookie), None) != 0 {
+                applied += 1;
+            }
+        }
+        applied
+    }
+
     /// Switches the active foreground tab, hiding the previous tab and returning any cached frame.
     pub fn is_active_tab(&self, tab_id: TabId) -> bool {
         self.shared.inner.lock().unwrap().active_tab == Some(tab_id)
@@ -3746,6 +3806,7 @@ impl CefHost {
             let favicon_url = tb.pending_favicon_url.take();
             let pointer_lock = tb.pending_pointer_lock.take();
             let fullscreen = tb.pending_fullscreen.take();
+            let playing_audio = tb.pending_playing_audio.take();
             let blocked_count = if tb.blocked_dirty {
                 tb.blocked_dirty = false;
                 Some(tb.blocked_count)
@@ -3771,6 +3832,7 @@ impl CefHost {
                 || favicon_url.is_some()
                 || pointer_lock.is_some()
                 || fullscreen.is_some()
+                || playing_audio.is_some()
             {
                 out.push(CefTabUpdate {
                     tab_id,
@@ -3788,6 +3850,7 @@ impl CefHost {
                     favicon_url,
                     pointer_lock,
                     fullscreen,
+                    playing_audio,
                 });
             }
         }
