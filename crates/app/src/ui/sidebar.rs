@@ -131,7 +131,8 @@ pub fn show_sidebar(
     );
 
     // Adjustable drag-to-resize handle on right edge of vertical tab rail
-    if !config.sidebar_collapsed {
+    // (drag left past 170px to snap-collapse into icon-only mode; drag right when collapsed to reopen).
+    {
         let r = panel_resp.response.rect;
         let handle_rect = Rect::from_min_max(
             pos2(r.right(), r.top() + 8.0),
@@ -151,13 +152,32 @@ pub fn show_sidebar(
             );
         }
         if h_resp.dragged() {
-            ui.ctx().data_mut(|d| d.insert_temp(Id::unique("sidebar_drag_resizing"), true));
             let delta_x = h_resp.drag_delta().x;
-            let next_w = (target_width + delta_x).clamp(160.0, 420.0).round() as u16;
-            actions.push(UiAction::SetSidebarWidth(next_w));
+            if config.sidebar_collapsed {
+                if let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
+                    if pos.x > r.right() + 44.0 {
+                        ui.ctx().data_mut(|d| d.insert_temp(Id::unique("sidebar_drag_resizing"), false));
+                        actions.push(UiAction::ToggleSidebar);
+                    }
+                }
+            } else {
+                let raw_w = target_width + delta_x;
+                if let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
+                    if pos.x < r.left() + 150.0 {
+                        ui.ctx().data_mut(|d| d.insert_temp(Id::unique("sidebar_drag_resizing"), false));
+                        actions.push(UiAction::ToggleSidebar);
+                    } else {
+                        ui.ctx().data_mut(|d| d.insert_temp(Id::unique("sidebar_drag_resizing"), true));
+                        let next_w = raw_w.clamp(160.0, 420.0).round() as u16;
+                        actions.push(UiAction::SetSidebarWidth(next_w));
+                    }
+                }
+            }
         } else if h_resp.drag_stopped() {
             ui.ctx().data_mut(|d| d.insert_temp(Id::unique("sidebar_drag_resizing"), false));
-            actions.push(UiAction::SetSidebarWidth(target_width.round() as u16));
+            if !config.sidebar_collapsed {
+                actions.push(UiAction::SetSidebarWidth(target_width.round() as u16));
+            }
         }
     }
 
@@ -389,7 +409,7 @@ pub fn show_vertical_tab_rail(
     let frame = Frame::new()
         .fill(rail_bg)
         .inner_margin(Margin {
-            left: metrics.sidebar_padding as i8,
+            left: metrics.viewport_card_inset,
             right: 0,
             top: if config.compact_mode { 4 } else { 6 },
             bottom: if config.compact_mode { 4 } else { 6 },
@@ -1150,7 +1170,8 @@ pub fn show_vertical_tab_rail(
         });
 
     // Adjustable drag-to-resize handle on right edge of vertical tab rail
-    if !config.sidebar_collapsed {
+    // (drag left past 170px to snap-collapse into icon-only mode; drag right when collapsed to reopen).
+    {
         let r = panel_resp.response.rect;
         let handle_rect = Rect::from_min_max(
             pos2(r.right(), r.top() + 8.0),
@@ -1170,13 +1191,32 @@ pub fn show_vertical_tab_rail(
             );
         }
         if h_resp.dragged() {
-            ui.ctx().data_mut(|d| d.insert_temp(Id::unique("sidebar_drag_resizing"), true));
             let delta_x = h_resp.drag_delta().x;
-            let next_w = (target_width + delta_x).clamp(160.0, 420.0).round() as u16;
-            actions.push(UiAction::SetSidebarWidth(next_w));
+            if config.sidebar_collapsed {
+                if let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
+                    if pos.x > r.right() + 44.0 {
+                        ui.ctx().data_mut(|d| d.insert_temp(Id::unique("sidebar_drag_resizing"), false));
+                        actions.push(UiAction::ToggleSidebar);
+                    }
+                }
+            } else {
+                let raw_w = target_width + delta_x;
+                if let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
+                    if pos.x < r.left() + 150.0 {
+                        ui.ctx().data_mut(|d| d.insert_temp(Id::unique("sidebar_drag_resizing"), false));
+                        actions.push(UiAction::ToggleSidebar);
+                    } else {
+                        ui.ctx().data_mut(|d| d.insert_temp(Id::unique("sidebar_drag_resizing"), true));
+                        let next_w = raw_w.clamp(160.0, 420.0).round() as u16;
+                        actions.push(UiAction::SetSidebarWidth(next_w));
+                    }
+                }
+            }
         } else if h_resp.drag_stopped() {
             ui.ctx().data_mut(|d| d.insert_temp(Id::unique("sidebar_drag_resizing"), false));
-            actions.push(UiAction::SetSidebarWidth(target_width.round() as u16));
+            if !config.sidebar_collapsed {
+                actions.push(UiAction::SetSidebarWidth(target_width.round() as u16));
+            }
         }
     }
 
