@@ -88,7 +88,7 @@ pub fn show_chrome_stickers(
         if tw == 0 || th == 0 {
             continue;
         }
-        let draw_w = (sticker.width_px as f32).clamp(24.0, 1200.0);
+        let draw_w = (sticker.width_px as f32).clamp(24.0, 4096.0);
         let draw_h = draw_w * (th as f32 / tw as f32);
         let cx = bounds.left() + bounds.width() * (sticker.x_milli as f32 / 1000.0);
         let cy = bounds.top() + bounds.height() * (sticker.y_milli as f32 / 1000.0);
@@ -119,7 +119,7 @@ pub fn show_chrome_stickers(
         if tw == 0 || th == 0 {
             continue;
         }
-        let draw_w = (sticker.width_px as f32).clamp(24.0, 1200.0);
+        let draw_w = (sticker.width_px as f32).clamp(24.0, 4096.0);
         let draw_h = draw_w * (th as f32 / tw as f32);
         let cx = bounds.left() + bounds.width() * (sticker.x_milli as f32 / 1000.0);
         let cy = bounds.top() + bounds.height() * (sticker.y_milli as f32 / 1000.0);
@@ -172,9 +172,20 @@ pub fn show_chrome_stickers(
                 }
 
                 let mut next = sticker.clone();
+                if move_resp.hovered() || resize_resp.hovered() {
+                    let scroll = ui.input(|i| i.smooth_scroll_delta.y);
+                    if scroll.abs() > 0.1 {
+                        next.width_px = (draw_w + scroll * 3.0).clamp(24.0, 4096.0).round() as u16;
+                        actions.push(UiAction::UpdateSticker {
+                            index: idx,
+                            sticker: next.clone(),
+                            persist: false,
+                        });
+                    }
+                }
                 if resize_resp.dragged() {
                     let delta = resize_resp.drag_delta().x;
-                    next.width_px = (draw_w + delta).clamp(24.0, 1200.0).round() as u16;
+                    next.width_px = (draw_w + delta).clamp(24.0, 4096.0).round() as u16;
                     actions.push(UiAction::UpdateSticker {
                         index: idx,
                         sticker: next,
