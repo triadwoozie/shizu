@@ -1088,73 +1088,129 @@ fn show_cat_appearance(
         });
         row_divider(ui, p);
 
+        // Unified Theme style dropdown (keeps Appearance clean instead of showing all engines at once)
+        let style_id = Id::unique("settings_theme_style_choice");
+        let default_style: u8 = if !config.custom_theme_path.is_empty() {
+            2
+        } else if config.custom_gradient.enabled {
+            1
+        } else {
+            0
+        };
+        let mut style_choice = ui
+            .ctx()
+            .data(|d| d.get_temp::<u8>(style_id).unwrap_or(default_style));
+        let style_label = match style_choice {
+            1 => "Custom gradient",
+            2 => "Firefox Color (.zip)",
+            _ => "Gradient presets",
+        };
         settings_row(
             ui,
             p,
-            "Firefox Color theme",
-            Some(if config.custom_theme_path.is_empty() {
-                "Load a Firefox Color theme.zip or manifest.json"
-            } else {
-                config.custom_theme_path.as_str()
-            }),
+            "Theme style",
+            Some("Choose how your browser chrome gradient is styled"),
             |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    if action_button(ui, p, "Load theme.zip", false).clicked() {
-                        actions.push(UiAction::LoadFirefoxTheme("theme.zip".to_owned()));
-                    }
-                    if !config.custom_theme_path.is_empty()
-                        && action_button(ui, p, "Clear", false).clicked()
-                    {
-                        actions.push(UiAction::ClearFirefoxTheme);
-                    }
-                });
-            },
-        );
-        row_divider(ui, p);
-
-        settings_row(
-            ui,
-            p,
-            "Gradient theme",
-            Some("Zen-style multi-stop background wash (zero blur cost)"),
-            |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(5.0, 0.0);
-                    for &g in GradientTheme::ALL {
-                        let selected = !config.custom_gradient.enabled && config.gradient_theme == g;
-                        let [c0, c1, c2] = g.swatch();
-                        let (rect, resp) =
-                            ui.allocate_exact_size(Vec2::new(28.0, 20.0), Sense::click());
-                        paint_rounded_gradient_swatch(ui.painter(), rect, 6.0, c0, c1, c2);
-                        let stroke_col = if selected {
-                            p.accent
-                        } else if resp.hovered() {
-                            p.text_secondary
-                        } else {
-                            p.border_contrast
-                        };
-                        ui.painter().rect_stroke(
-                            rect,
-                            CornerRadius::same(6),
-                            Stroke::new(if selected { 2.0 } else { 1.0 }, stroke_col),
-                            egui::StrokeKind::Inside,
-                        );
-                        if resp.on_hover_text(g.label()).clicked() {
-                            actions.push(UiAction::SetGradientTheme(g));
+                ComboBox::from_id_salt(Id::unique("combo_theme_style"))
+                    .selected_text(style_label)
+                    .width(176.0)
+                    .show_ui(ui, |ui| {
+                        for (idx, lbl) in [
+                            (0u8, "Gradient presets"),
+                            (1u8, "Custom gradient"),
+                            (2u8, "Firefox Color (.zip)"),
+                        ] {
+                            if ui.selectable_label(style_choice == idx, lbl).clicked() {
+                                style_choice = idx;
+                                ui.ctx().data_mut(|d| d.insert_temp(style_id, idx));
+                            }
                         }
-                    }
-                });
+                    });
             },
         );
         row_divider(ui, p);
 
-        // Adaptive gradient toggle (matches chrome gradient smoothly to page colors)
+        match style_choice {
+            1 => {
+                Frame::new()
+                    .inner_margin(Margin::symmetric(16, 14))
+                    .show(ui, |ui| {
+                        show_custom_gradient_maker(ui, config, p, actions);
+                    });
+                row_divider(ui, p);
+            }
+            2 => {
+                settings_row(
+                    ui,
+                    p,
+                    "Theme file",
+                    Some(if config.custom_theme_path.is_empty() {
+                        "Load a Firefox Color theme.zip or manifest.json"
+                    } else {
+                        config.custom_theme_path.as_str()
+                    }),
+                    |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            if action_button(ui, p, "Load theme.zip", false).clicked() {
+                                actions.push(UiAction::LoadFirefoxTheme("theme.zip".to_owned()));
+                            }
+                            if !config.custom_theme_path.is_empty()
+                                && action_button(ui, p, "Clear", false).clicked()
+                            {
+                                actions.push(UiAction::ClearFirefoxTheme);
+                            }
+                        });
+                    },
+                );
+                row_divider(ui, p);
+            }
+            _ => {
+                settings_row(
+                    ui,
+                    p,
+                    "Gradient presets",
+                    Some("Zen-style multi-stop background wash (zero blur cost)"),
+                    |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::new(6.0, 0.0);
+                            for &g in GradientTheme::ALL {
+                                let selected =
+                                    !config.custom_gradient.enabled && config.gradient_theme == g;
+                                let [c0, c1, c2] = g.swatch();
+                                let (rect, resp) =
+                                    ui.allocate_exact_size(Vec2::new(28.0, 20.0), Sense::click());
+                                paint_rounded_gradient_swatch(ui.painter(), rect, 6.0, c0, c1, c2);
+                                let stroke_col = if selected {
+                                    p.accent
+                                } else if resp.hovered() {
+                                    p.text_secondary
+                                } else {
+                                    p.border_contrast
+                                };
+                                ui.painter().rect_stroke(
+                                    rect,
+                                    CornerRadius::same(6),
+                                    Stroke::new(if selected { 2.0 } else { 1.0 }, stroke_col),
+                                    egui::StrokeKind::Inside,
+                                );
+                                if resp.on_hover_text(g.label()).clicked() {
+                                    actions.push(UiAction::SetGradientTheme(g));
+                                }
+                            }
+                        });
+                    },
+                );
+                row_divider(ui, p);
+            }
+        }
+
+        // Standalone Adaptive gradient toggle
         settings_row(
             ui,
             p,
             "Adaptive gradient",
-            Some("Smoothly match the chrome gradient to the active webpage's colors (sparse BGRA sampling, zero idle CPU)"),
+            Some("Smoothly match the chrome gradient to the active webpage's colors"),
             |ui| {
                 if pill_toggle(ui, p, "tog_adaptive_grad", config.adaptive_gradient).clicked() {
                     actions.push(UiAction::ToggleAdaptiveGradient);
@@ -1163,12 +1219,68 @@ fn show_cat_appearance(
         );
         row_divider(ui, p);
 
-        // Interactive BetterZenGradientPicker-style custom gradient maker
-        Frame::new()
-            .inner_margin(Margin::symmetric(16, 14))
-            .show(ui, |ui| {
-                show_custom_gradient_maker(ui, config, p, actions);
+        // Chrome-only Stickers overlay manager (never enters the webpage area)
+        let editing_stickers = crate::ui::stickers::is_editing(ui.ctx());
+        settings_row(
+            ui,
+            p,
+            "Stickers",
+            Some("Place movable, resizable images on browser chrome (never covers webpages)"),
+            |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    if action_button(ui, p, "Add sticker", false).clicked() {
+                        actions.push(UiAction::AddSticker);
+                    }
+                    if !config.stickers.is_empty()
+                        && action_button(
+                            ui,
+                            p,
+                            if editing_stickers { "Done" } else { "Edit mode" },
+                            editing_stickers,
+                        )
+                        .clicked()
+                    {
+                        ui.ctx().data_mut(|d| {
+                            d.insert_temp(crate::ui::stickers::edit_mode_id(), !editing_stickers)
+                        });
+                    }
+                });
+            },
+        );
+        for (idx, sticker) in config.stickers.iter().enumerate() {
+            let fname = std::path::Path::new(&sticker.path)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(&sticker.path)
+                .to_owned();
+            row_divider(ui, p);
+            settings_row(ui, p, &fname, None, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    let mut op = sticker.opacity_pct as i32;
+                    if ui
+                        .add(
+                            egui::Slider::new(&mut op, 10..=100)
+                                .suffix("%")
+                                .show_value(true),
+                        )
+                        .changed()
+                    {
+                        let mut next = sticker.clone();
+                        next.opacity_pct = op.clamp(10, 100) as u8;
+                        actions.push(UiAction::UpdateSticker {
+                            index: idx,
+                            sticker: next,
+                            persist: true,
+                        });
+                    }
+                    if action_button(ui, p, "Remove", false).clicked() {
+                        actions.push(UiAction::RemoveSticker(idx));
+                    }
+                });
             });
+        }
         row_divider(ui, p);
 
         settings_row(

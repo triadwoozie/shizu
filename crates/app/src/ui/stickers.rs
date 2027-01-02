@@ -1,0 +1,258 @@
+//! Chrome-only image sticker overlays with interactive move/resize Edit Mode.
+//! Stickers are clipped strictly outside the webview `viewport_rect` so they can
+//! never cover or bleed onto webpages.
+
+use egui::{
+    pos2, Align2, Area, Button, Color32, CornerRadius, FontId, Frame, Id, Margin, Order, Rect,
+    RichText, Sense, Stroke, StrokeKind, TextureHandle, Vec2,
+};
+
+use crate::config::{ChromeSticker, UiConfig};
+use crate::theme::{Palette, MODAL_RADIUS};
+use crate::ui::UiAction;
+
+/// Temp flag ID controlling sticker drag/resize edit mode.
+pub fn edit_mode_id() -> Id {
+    Id::unique("shizu_stickers_edit_mode")
+}
+
+/// Returns whether sticker edit mode is currently active.
+#[must_use]
+pub fn is_editing(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(edit_mode_id()).unwrap_or(false))
+}
+
+fn load_sticker_texture(ctx: &egui::Context, path: &str) -> Option<TextureHandle> {
+    let key = Id::unique(("sticker_tex", path));
+    if let Some(tex) = ctx.data(|d| d.get_temp::<TextureHandle>(key)) {
+        return Some(tex);
+    }
+    let bytes = std::fs::read(path).ok()?;
+    let img = image::load_from_memory(&bytes).ok()?.into_rgba8();
+    let size = [img.width() as usize, img.height() as usize];
+    let color_img = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
+    let tex = ctx.load_texture(format!("sticker_{path}"), color_img, egui::TextureOptions::LINEAR);
+    ctx.data_mut(|d| d.insert_temp(key, tex.clone()));
+    Some(tex)
+}
+
+/// Paints all chrome stickers clipped strictly outside `viewport_rect`, plus interactive
+/// move/resize handles and a floating `Done editing` pill while Edit Mode is active.
+pub fn show_chrome_stickers(
+    ctx: &egui::Context,
+    config: &UiConfig,
+    viewport_rect: Rect,
+    p: &Palette,
+    actions: &mut Vec<UiAction>,
+) {
+    if config.stickers.is_empty() && !is_editing(ctx) {
+        return;
+    }
+
+    let bounds = ctx.content_rect();
+    if bounds.width() < 10.0 || bounds.height() < 10.0 {
+        return;
+    }
+    let editing = is_editing(ctx);
+
+    // Split the window into 4 non-overlapping chrome strips strictly OUTSIDE viewport_rect
+    // so stickers can mathematically never enter the webpage area.
+    let chrome_clips = [
+        // Top chrome strip
+        Rect::from_min_max(bounds.min, pos2(bounds.right(), viewport_rect.top().max(bounds.top()))),
+        // Bottom chrome strip
+        Rect::from_min_max(pos2(bounds.left(), viewport_rect.bottom().min(bounds.bottom())), bounds.max),
+        // Left chrome strip
+        Rect::from_min_max(
+            pos2(bounds.left(), viewport_rect.top().max(bounds.top())),
+            pos2(viewport_rect.left().max(bounds.left()), viewport_rect.bottom().min(bounds.bottom())),
+        ),
+        // Right chrome strip
+        Rect::from_min_max(
+            pos2(viewport_rect.right().min(bounds.right()), viewport_rect.top().max(bounds.top())),
+            pos2(bounds.right(), viewport_rect.bottom().min(bounds.bottom())),
+        ),
+    ];
+
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        Order::Middle,
+        Id::unique("chrome_stickers_layer"),
+    ));
+    let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+
+    for sticker in &config.stickers {
+        let Some(tex) = load_sticker_texture(ctx, &sticker.path) else {
+            continue;
+        };
+        let [tw, th] = tex.resolution();
+        if tw == 0 || th == 0 {
+            continue;
+        }
+        let draw_w = (sticker.width_px as f32).clamp(24.0, 1200.0);
+        let draw_h = draw_w * (th as f32 / tw as f32);
+        let cx = bounds.left() + bounds.width() * (sticker.x_milli as f32 / 1000.0);
+        let cy = bounds.top() + bounds.height() * (sticker.y_milli as f32 / 1000.0);
+        let img_rect = Rect::from_center_size(pos2(cx, cy), Vec2::new(draw_w, draw_h));
+        let alpha = ((sticker.opacity_pct.clamp(10, 100) as f32 / 100.0) * 255.0).round() as u8;
+        let tint = Color32::from_rgba_unmultiplied(255, 255, 255, alpha);
+
+        for clip in chrome_clips {
+            if clip.width() > 0.5 && clip.height() > 0.5 && clip.intersects(img_rect) {
+                painter
+                    .with_clip_rect(clip)
+                    .image(tex.id(), img_rect, uv, tint);
+            }
+        }
+    }
+
+    if !editing {
+        return;
+    }
+
+    // Interactive bounding boxes + drag-to-move + bottom-right resize handles (Foreground order).
+    let mut dirty_save = false;
+    for (idx, sticker) in config.stickers.iter().enumerate() {
+        let Some(tex) = load_sticker_texture(ctx, &sticker.path) else {
+            continue;
+        };
+        let [tw, th] = tex.resolution();
+        if tw == 0 || th == 0 {
+            continue;
+        }
+        let draw_w = (sticker.width_px as f32).clamp(24.0, 1200.0);
+        let draw_h = draw_w * (th as f32 / tw as f32);
+        let cx = bounds.left() + bounds.width() * (sticker.x_milli as f32 / 1000.0);
+        let cy = bounds.top() + bounds.height() * (sticker.y_milli as f32 / 1000.0);
+        let img_rect = Rect::from_center_size(pos2(cx, cy), Vec2::new(draw_w, draw_h));
+
+        Area::new(Id::unique(("sticker_edit_box", idx)))
+            .order(Order::Foreground)
+            .fixed_pos(img_rect.min)
+            .show(ctx, |ui| {
+                let (box_rect, move_resp) = ui.allocate_exact_size(img_rect.size(), Sense::drag());
+                let handle_rect = Rect::from_center_size(
+                    pos2(box_rect.right() - 4.0, box_rect.bottom() - 4.0),
+                    Vec2::splat(16.0),
+                );
+                let resize_resp = ui.interact(
+                    handle_rect,
+                    Id::unique(("sticker_resize", idx)),
+                    Sense::drag(),
+                );
+
+                let stroke_col = if move_resp.dragged() || resize_resp.dragged() || move_resp.hovered() {
+                    p.accent
+                } else {
+                    Color32::from_rgba_unmultiplied(255, 255, 255, 190)
+                };
+                ui.painter().rect_stroke(
+                    box_rect,
+                    CornerRadius::same(4),
+                    Stroke::new(1.5, stroke_col),
+                    StrokeKind::Inside,
+                );
+                // Bottom-right resize knob
+                ui.painter().rect_filled(
+                    Rect::from_center_size(handle_rect.center(), Vec2::splat(10.0)),
+                    CornerRadius::same(3),
+                    p.accent,
+                );
+                ui.painter().rect_stroke(
+                    Rect::from_center_size(handle_rect.center(), Vec2::splat(10.0)),
+                    CornerRadius::same(3),
+                    Stroke::new(1.0, Color32::WHITE),
+                    StrokeKind::Inside,
+                );
+
+                if move_resp.hovered() || move_resp.dragged() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Move);
+                }
+                if resize_resp.hovered() || resize_resp.dragged() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeNwSe);
+                }
+
+                let mut next = sticker.clone();
+                if resize_resp.dragged() {
+                    let delta = resize_resp.drag_delta().x;
+                    next.width_px = (draw_w + delta).clamp(24.0, 1200.0).round() as u16;
+                    actions.push(UiAction::UpdateSticker {
+                        index: idx,
+                        sticker: next,
+                        persist: false,
+                    });
+                } else if move_resp.dragged() {
+                    let d = move_resp.drag_delta();
+                    let ncx = (cx + d.x).clamp(bounds.left(), bounds.right());
+                    let ncy = (cy + d.y).clamp(bounds.top(), bounds.bottom());
+                    next.x_milli = (((ncx - bounds.left()) / bounds.width()) * 1000.0)
+                        .clamp(0.0, 1000.0)
+                        .round() as u16;
+                    next.y_milli = (((ncy - bounds.top()) / bounds.height()) * 1000.0)
+                        .clamp(0.0, 1000.0)
+                        .round() as u16;
+                    actions.push(UiAction::UpdateSticker {
+                        index: idx,
+                        sticker: next,
+                        persist: false,
+                    });
+                } else if move_resp.drag_stopped() || resize_resp.drag_stopped() {
+                    dirty_save = true;
+                }
+            });
+    }
+
+    if dirty_save {
+        actions.push(UiAction::PersistSettings);
+    }
+
+    // Floating "Editing stickers — Done" pill at top-center
+    Area::new(Id::unique("stickers_edit_banner"))
+        .order(Order::Tooltip)
+        .fixed_pos(pos2(bounds.center().x, bounds.top() + 56.0))
+        .pivot(Align2::CENTER_TOP)
+        .show(ctx, |ui| {
+            Frame::new()
+                .fill(p.popover_bg)
+                .stroke(Stroke::new(1.0, p.accent))
+                .corner_radius(CornerRadius::same(MODAL_RADIUS))
+                .inner_margin(Margin::symmetric(12, 6))
+                .shadow(egui::Shadow {
+                    offset: [0, 6],
+                    blur: 16,
+                    spread: 0,
+                    color: Color32::from_black_alpha(120),
+                })
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 10.0;
+                        ui.label(
+                            RichText::new("Drag stickers to move · corner to resize")
+                                .font(FontId::proportional(12.0))
+                                .color(p.text_primary),
+                        );
+                        if ui
+                            .add(
+                                Button::new(RichText::new("Done").size(12.0).color(Color32::WHITE))
+                                    .fill(p.accent)
+                                    .corner_radius(CornerRadius::same(6)),
+                            )
+                            .clicked()
+                        {
+                            ctx.data_mut(|d| d.insert_temp(edit_mode_id(), false));
+                            actions.push(UiAction::PersistSettings);
+                        }
+                    });
+                });
+        });
+}
+
+/// Convenience helper for building a newly added sticker positioned in the top-right chrome.
+pub fn new_default_sticker(path: String) -> ChromeSticker {
+    ChromeSticker {
+        path,
+        x_milli: 900,
+        y_milli: 40,
+        width_px: 220,
+        opacity_pct: 90,
+    }
+}

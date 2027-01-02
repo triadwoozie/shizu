@@ -2784,6 +2784,37 @@ impl BrowserApp {
                         save_settings(&self.config);
                     }
                 }
+                UiAction::AddSticker => {
+                    if let Some(chosen) = pick_image_file_native() {
+                        self.config
+                            .stickers
+                            .push(ui::stickers::new_default_sticker(chosen));
+                        self.egui_ctx
+                            .data_mut(|d| d.insert_temp(ui::stickers::edit_mode_id(), true));
+                        save_settings(&self.config);
+                    }
+                }
+                UiAction::RemoveSticker(idx) => {
+                    if idx < self.config.stickers.len() {
+                        self.config.stickers.remove(idx);
+                        save_settings(&self.config);
+                    }
+                }
+                UiAction::UpdateSticker {
+                    index,
+                    sticker,
+                    persist,
+                } => {
+                    if let Some(slot) = self.config.stickers.get_mut(index) {
+                        *slot = sticker;
+                        if persist {
+                            save_settings(&self.config);
+                        }
+                    }
+                }
+                UiAction::PersistSettings => {
+                    save_settings(&self.config);
+                }
                 UiAction::RespondJsDialog { id, accept, input } => {
                     self.js_dialog = None;
                     #[cfg(feature = "cef")]
@@ -4404,6 +4435,15 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
                     );
 
                     let modal_palette = Palette::for_ctx(ui.ctx(), &self.config);
+                    if !is_fullscreen {
+                        ui::stickers::show_chrome_stickers(
+                            ui.ctx(),
+                            &self.config,
+                            self.viewport_rect,
+                            &modal_palette,
+                            &mut actions,
+                        );
+                    }
                     if let Some(prompt) = &self.permission_prompt {
                         let anchor = egui::pos2(
                             (self.viewport_rect.left() + 16.0).round(),

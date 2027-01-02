@@ -1249,6 +1249,20 @@ impl SiteShields {
 }
 
 /// Persisted UI & browser settings (`settings.json`).
+/// A user-placed chrome-only image sticker overlay (never enters the webpage area).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChromeSticker {
+    pub path: String,
+    /// Normalized center X position relative to the window (`0..=1000`).
+    pub x_milli: u16,
+    /// Normalized center Y position relative to the window (`0..=1000`).
+    pub y_milli: u16,
+    /// Rendered width in logical pixels (`24..=1200`).
+    pub width_px: u16,
+    /// Opacity percentage (`10..=100`).
+    pub opacity_pct: u8,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UiConfig {
@@ -1258,6 +1272,8 @@ pub struct UiConfig {
     pub gradient_theme: GradientTheme,
     pub adaptive_gradient: bool,
     pub custom_gradient: CustomGradient,
+    #[serde(default)]
+    pub stickers: Vec<ChromeSticker>,
     pub new_tab_bg_path: String,
     pub new_tab_bg_dim: u8,
     pub custom_theme_path: String,
@@ -1345,6 +1361,7 @@ impl Default for UiConfig {
             gradient_theme: GradientTheme::WarmDusk,
             adaptive_gradient: false,
             custom_gradient: CustomGradient::default(),
+            stickers: Vec::new(),
             new_tab_bg_path: String::new(),
             new_tab_bg_dim: 35,
             custom_theme_path: String::new(),

@@ -10,6 +10,7 @@ pub mod invaders;
 pub mod mods_page;
 pub mod settings_page;
 pub mod sidebar;
+pub mod stickers;
 pub mod topbar;
 pub mod url_bar;
 pub mod viewport;
@@ -492,6 +493,14 @@ pub enum UiAction {
     SetNewTabBgPath(String),
     SetNewTabBgDim(u8),
     PickNewTabBgImage,
+    AddSticker,
+    RemoveSticker(usize),
+    UpdateSticker {
+        index: usize,
+        sticker: crate::config::ChromeSticker,
+        persist: bool,
+    },
+    PersistSettings,
     RespondJsDialog {
         id: u64,
         accept: bool,
