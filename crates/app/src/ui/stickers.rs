@@ -97,19 +97,24 @@ pub fn paint_stickers_backdrop(ctx: &egui::Context, config: &UiConfig, viewport_
             continue;
         }
         let base_w = (sticker.width_px as f32).clamp(24.0, 4096.0);
-        // Scale stickers proportionally relative to the window width where they were placed
-        // so resizing/tiling the window keeps their visual proportions and prevents overlap.
-        let ref_w_id = Id::unique(("sticker_ref_win_w", idx, &sticker.path));
-        let ref_w = ctx
-            .data(|d| d.get_temp::<f32>(ref_w_id))
-            .unwrap_or_else(|| {
-                ctx.data_mut(|d| d.insert_temp(ref_w_id, bounds.width()));
-                bounds.width()
-            });
-        let win_scale = (bounds.width() / ref_w.max(1.0)).clamp(0.35, 2.5);
+        // Scale stickers deterministically relative to the saved window width
+        // (persisted in `ref_win_w` on move/resize; cached once for legacy stickers).
+        let ref_w = match sticker.ref_win_w {
+            Some(w) if w > 0 => w as f32,
+            _ => {
+                let ref_w_id = Id::unique(("sticker_ref_win_w", idx, &sticker.path));
+                ctx.data(|d| d.get_temp::<f32>(ref_w_id))
+                    .unwrap_or_else(|| {
+                        let initial = bounds.width().max(640.0);
+                        ctx.data_mut(|d| d.insert_temp(ref_w_id, initial));
+                        initial
+                    })
+            }
+        };
+        let win_scale = (bounds.width() / ref_w.max(1.0)).clamp(0.25, 2.5);
         let draw_w = (base_w * win_scale).clamp(24.0, 4096.0);
         let draw_h = draw_w * (th as f32 / tw as f32);
-        let center = sticker_center(ctx, idx, sticker, bounds);
+        let center = sticker_center(sticker, bounds);
         let img_rect = Rect::from_center_size(center, Vec2::new(draw_w, draw_h));
         let alpha = ((sticker.opacity_pct.clamp(10, 100) as f32 / 100.0) * 255.0).round() as u8;
         let tint = Color32::from_rgba_unmultiplied(255, 255, 255, alpha);
@@ -150,19 +155,24 @@ pub fn show_stickers_edit_overlay(
             continue;
         }
         let base_w = (sticker.width_px as f32).clamp(24.0, 4096.0);
-        // Scale stickers proportionally relative to the window width where they were placed
-        // so resizing/tiling the window keeps their visual proportions and prevents overlap.
-        let ref_w_id = Id::unique(("sticker_ref_win_w", idx, &sticker.path));
-        let ref_w = ctx
-            .data(|d| d.get_temp::<f32>(ref_w_id))
-            .unwrap_or_else(|| {
-                ctx.data_mut(|d| d.insert_temp(ref_w_id, bounds.width()));
-                bounds.width()
-            });
-        let win_scale = (bounds.width() / ref_w.max(1.0)).clamp(0.35, 2.5);
+        // Scale stickers deterministically relative to the saved window width
+        // (persisted in `ref_win_w` on move/resize; cached once for legacy stickers).
+        let ref_w = match sticker.ref_win_w {
+            Some(w) if w > 0 => w as f32,
+            _ => {
+                let ref_w_id = Id::unique(("sticker_ref_win_w", idx, &sticker.path));
+                ctx.data(|d| d.get_temp::<f32>(ref_w_id))
+                    .unwrap_or_else(|| {
+                        let initial = bounds.width().max(640.0);
+                        ctx.data_mut(|d| d.insert_temp(ref_w_id, initial));
+                        initial
+                    })
+            }
+        };
+        let win_scale = (bounds.width() / ref_w.max(1.0)).clamp(0.25, 2.5);
         let draw_w = (base_w * win_scale).clamp(24.0, 4096.0);
         let draw_h = draw_w * (th as f32 / tw as f32);
-        let center = sticker_center(ctx, idx, sticker, bounds);
+        let center = sticker_center(sticker, bounds);
         let img_rect = Rect::from_center_size(center, Vec2::new(draw_w, draw_h));
 
         Area::new(Id::unique(("sticker_edit_box", idx)))
@@ -339,16 +349,20 @@ pub fn show_stickers_edit_overlay(
         });
 }
 
-fn sticker_center(
-    _ctx: &egui::Context,
-    _idx: usize,
-    sticker: &ChromeSticker,
-    bounds: Rect,
-) -> egui::Pos2 {
-    pos2(
-        bounds.left() + bounds.width() * (sticker.x_milli as f32 / 1000.0),
-        bounds.top() + bounds.height() * (sticker.y_milli as f32 / 1000.0),
-    )
+fn sticker_center(sticker: &ChromeSticker, bounds: Rect) -> egui::Pos2 {
+    let cx = bounds.left() + bounds.width() * (sticker.x_milli as f32 / 1000.0);
+    // Keep topbar stickers vertically anchored from the top edge so resizing window height
+    // never shifts the sticker out of the top chrome strip.
+    let cy = if sticker.y_milli < 200 {
+        if let Some(oy) = sticker.y_offset_px {
+            bounds.top() + oy as f32
+        } else {
+            bounds.top() + bounds.height() * (sticker.y_milli as f32 / 1000.0)
+        }
+    } else {
+        bounds.top() + bounds.height() * (sticker.y_milli as f32 / 1000.0)
+    };
+    pos2(cx, cy)
 }
 
 fn write_sticker_center(next: &mut ChromeSticker, center: egui::Pos2, bounds: Rect) {
@@ -363,6 +377,7 @@ fn write_sticker_center(next: &mut ChromeSticker, center: egui::Pos2, bounds: Re
         .round() as i32,
     );
     next.y_offset_px = Some((center.y - bounds.top()).round() as i32);
+    next.ref_win_w = Some(bounds.width().round().clamp(320.0, 8192.0) as u16);
     next.x_milli = (((center.x - bounds.left()) / bounds.width().max(1.0)) * 1000.0)
         .clamp(0.0, 1000.0)
         .round() as u16;
@@ -382,5 +397,6 @@ pub fn new_default_sticker(path: String) -> ChromeSticker {
         right_anchored: true,
         x_offset_px: Some(130),
         y_offset_px: Some(36),
+        ref_win_w: Some(1440),
     }
 }

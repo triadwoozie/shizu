@@ -57,12 +57,10 @@ pub fn show_sidebar(
         d.get_temp::<bool>(Id::unique("sidebar_drag_resizing"))
             .unwrap_or(false)
     });
-    let width = if is_resizing {
-        target_width
-    } else {
-        ui.ctx()
-            .animate_value_with_time(Id::unique("sidebar_width_anim"), target_width, 0.22)
-    };
+    let anim_dur = if is_resizing { 0.0 } else { 0.22 };
+    let width = ui
+        .ctx()
+        .animate_value_with_time(Id::unique("sidebar_width_anim"), target_width, anim_dur);
     ui.ctx().data_mut(|d| {
         d.insert_temp(
             Id::unique("sidebar_width_anim_active"),
@@ -432,12 +430,10 @@ pub fn show_vertical_tab_rail(
         d.get_temp::<bool>(Id::unique("sidebar_drag_resizing"))
             .unwrap_or(false)
     });
-    let width = if is_resizing {
-        target_width
-    } else {
-        ui.ctx()
-            .animate_value_with_time(Id::unique("vrail_width_anim"), target_width, 0.22)
-    };
+    let anim_dur = if is_resizing { 0.0 } else { 0.22 };
+    let width = ui
+        .ctx()
+        .animate_value_with_time(Id::unique("vrail_width_anim"), target_width, anim_dur);
     ui.ctx().data_mut(|d| {
         d.insert_temp(
             Id::unique("sidebar_width_anim_active"),

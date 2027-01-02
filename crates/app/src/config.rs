@@ -1288,6 +1288,10 @@ pub struct ChromeSticker {
     pub x_offset_px: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub y_offset_px: Option<i32>,
+    /// Window width (logical px) when the sticker was last placed or resized,
+    /// used for deterministic proportional scaling across restarts and tiling.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ref_win_w: Option<u16>,
 }
 
 /// Network proxy routing mode for CEF.
