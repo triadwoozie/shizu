@@ -342,6 +342,8 @@ pub enum UiAction {
     ToggleCosmeticFiltering,
     UpdateFilterListsNow,
     ToggleBookmarksBar,
+    ToggleBookmarksPanel,
+    ToggleAutoUpdate,
     SetBookmarksBarMode(BookmarksBarMode),
     ToggleHomeButton,
     ToggleShowSidebarButton,

@@ -361,78 +361,127 @@ pub fn show_viewport(
                             .show(ui.ctx(), |ui| {
                                 Frame::new()
                                     .fill(p.popover_bg)
-                                    .stroke(Stroke::new(1.0, p.border_contrast))
-                                    .corner_radius(CornerRadius::same(MODAL_RADIUS))
-                                    .inner_margin(Margin::same(14))
+                                    .stroke(Stroke::new(1.0, p.border))
+                                    .corner_radius(CornerRadius::same(14))
+                                    .inner_margin(Margin::same(16))
+                                    .shadow(egui::Shadow {
+                                        offset: [0, 10],
+                                        blur: 24,
+                                        spread: 0,
+                                        color: Color32::from_black_alpha(120),
+                                    })
                                     .show(ui, |ui| {
-                                        ui.set_width(210.0);
-                                        ui.label(RichText::new("Appearance").size(13.0).strong().color(p.text_primary));
-                                        ui.add_space(8.0);
+                                        ui.set_width(390.0);
+                                        ui.horizontal(|ui| {
+                                            ui.label(
+                                                RichText::new("Customize appearance")
+                                                    .size(14.0)
+                                                    .strong()
+                                                    .color(p.text_primary),
+                                            );
+                                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                                if ui
+                                                    .add(
+                                                        Button::new(
+                                                            RichText::new("More settings")
+                                                                .size(11.5)
+                                                                .color(p.accent),
+                                                        )
+                                                        .fill(Color32::TRANSPARENT)
+                                                        .stroke(Stroke::NONE),
+                                                    )
+                                                    .clicked()
+                                                {
+                                                    ui.ctx().data_mut(|d| d.insert_temp(cust_id, false));
+                                                    actions.push(UiAction::OpenInternal {
+                                                        url: "browser://settings",
+                                                        title: "Settings",
+                                                    });
+                                                }
+                                            });
+                                        });
+                                        ui.add_space(10.0);
                                         ui.horizontal_wrapped(|ui| {
-                                            ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                                            ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
                                             for &g in crate::config::GradientTheme::ALL {
                                                 let [c0, _, c2] = g.swatch();
-                                                let (sr, sresp) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
+                                                let (sr, sresp) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
                                                 ui.painter().circle_filled(
                                                     sr.center(),
-                                                    10.0,
+                                                    11.0,
                                                     Color32::from_rgb(
                                                         ((c0[0] as u16 + c2[0] as u16) / 2) as u8,
                                                         ((c0[1] as u16 + c2[1] as u16) / 2) as u8,
                                                         ((c0[2] as u16 + c2[2] as u16) / 2) as u8,
                                                     ),
                                                 );
-                                                if config.gradient_theme == g {
-                                                    ui.painter().circle_stroke(sr.center(), 10.5, Stroke::new(1.8, p.accent));
+                                                let selected = config.gradient_theme == g && !config.custom_gradient.enabled;
+                                                if selected {
+                                                    ui.painter().circle_stroke(sr.center(), 12.0, Stroke::new(2.0, p.accent));
+                                                } else if sresp.hovered() {
+                                                    ui.painter().circle_stroke(sr.center(), 12.0, Stroke::new(1.0, p.border_contrast));
                                                 }
                                                 if sresp.on_hover_text(g.label()).clicked() {
                                                     actions.push(UiAction::SetGradientTheme(g));
                                                 }
                                             }
                                         });
-                                        ui.add_space(10.0);
-                                        ui.label(
-                                            RichText::new("Custom background")
-                                                .size(12.5)
-                                                .strong()
-                                                .color(p.text_primary),
+                                        ui.add_space(12.0);
+                                        ui.painter().line_segment(
+                                            [pos2(ui.cursor().left(), ui.cursor().top()), pos2(ui.cursor().left() + ui.available_width(), ui.cursor().top())],
+                                            Stroke::new(1.0, p.border),
                                         );
-                                        ui.add_space(6.0);
+                                        ui.add_space(10.0);
+                                        crate::ui::settings_page::show_custom_gradient_maker(ui, config, &p, actions);
+                                        ui.add_space(12.0);
+                                        ui.painter().line_segment(
+                                            [pos2(ui.cursor().left(), ui.cursor().top()), pos2(ui.cursor().left() + ui.available_width(), ui.cursor().top())],
+                                            Stroke::new(1.0, p.border),
+                                        );
+                                        ui.add_space(10.0);
                                         ui.horizontal(|ui| {
-                                            ui.spacing_mut().item_spacing.x = 6.0;
-                                            if ui
-                                                .add(
-                                                    Button::new(
-                                                        RichText::new("Choose image...")
-                                                            .size(11.5)
-                                                            .color(p.text_primary),
-                                                    )
-                                                    .fill(p.surface_elevated)
-                                                    .stroke(Stroke::new(1.0, p.border_contrast))
-                                                    .corner_radius(CornerRadius::same(6)),
-                                                )
-                                                .clicked()
-                                            {
-                                                actions.push(UiAction::PickNewTabBgImage);
-                                            }
-                                            if !config.new_tab_bg_path.is_empty()
-                                                && ui
+                                            ui.label(
+                                                RichText::new("Custom background")
+                                                    .size(12.5)
+                                                    .strong()
+                                                    .color(p.text_primary),
+                                            );
+                                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                                ui.spacing_mut().item_spacing.x = 6.0;
+                                                if !config.new_tab_bg_path.is_empty()
+                                                    && ui
+                                                        .add(
+                                                            Button::new(
+                                                                RichText::new("Clear")
+                                                                    .size(11.5)
+                                                                    .color(p.danger),
+                                                            )
+                                                            .fill(p.surface_elevated)
+                                                            .stroke(Stroke::new(1.0, p.border))
+                                                            .corner_radius(CornerRadius::same(6)),
+                                                        )
+                                                        .clicked()
+                                                {
+                                                    actions.push(UiAction::SetNewTabBgPath(
+                                                        String::new(),
+                                                    ));
+                                                }
+                                                if ui
                                                     .add(
                                                         Button::new(
-                                                            RichText::new("Clear")
+                                                            RichText::new("Choose image...")
                                                                 .size(11.5)
-                                                                .color(p.danger),
+                                                                .color(p.text_primary),
                                                         )
                                                         .fill(p.surface_elevated)
                                                         .stroke(Stroke::new(1.0, p.border))
                                                         .corner_radius(CornerRadius::same(6)),
                                                     )
                                                     .clicked()
-                                            {
-                                                actions.push(UiAction::SetNewTabBgPath(
-                                                    String::new(),
-                                                ));
-                                            }
+                                                {
+                                                    actions.push(UiAction::PickNewTabBgImage);
+                                                }
+                                            });
                                         });
                                         if !config.new_tab_bg_path.is_empty() {
                                             ui.add_space(6.0);
@@ -449,17 +498,6 @@ pub fn show_viewport(
                                                     dim.clamp(0, 85) as u8,
                                                 ));
                                             }
-                                        }
-                                        ui.add_space(10.0);
-                                        if ui.add(
-                                            Button::new(RichText::new("Manage more settings").size(12.0).color(p.accent))
-                                                .fill(Color32::TRANSPARENT),
-                                        ).clicked() {
-                                            ui.ctx().data_mut(|d| d.insert_temp(cust_id, false));
-                                            actions.push(UiAction::OpenInternal {
-                                                url: "browser://settings",
-                                                title: "Settings",
-                                            });
                                         }
                                     });
                             });

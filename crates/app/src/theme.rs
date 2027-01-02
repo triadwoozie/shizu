@@ -227,6 +227,11 @@ impl Palette {
                     rgb[2].saturating_add(12),
                     alpha,
                 );
+                if config.accent == AccentPreset::Blue {
+                    let (h, s, _) = rgb_to_hsl(rgb[0], rgb[1], rgb[2]);
+                    let (ar, ag, ab) = hsl_to_rgb(h, (s * 1.45).clamp(0.38, 0.78), 0.68);
+                    pal.accent = Color32::from_rgb(ar, ag, ab);
+                }
                 return pal;
             }
         }
@@ -251,7 +256,9 @@ impl Palette {
         };
         let alpha = self.popover_bg.a();
         self.popover_bg = Color32::from_rgba_unmultiplied(pop[0], pop[1], pop[2], alpha);
-        let _ = (acc, preset);
+        if preset == AccentPreset::Blue {
+            self.accent = Color32::from_rgb(acc[0], acc[1], acc[2]);
+        }
         self
     }
 

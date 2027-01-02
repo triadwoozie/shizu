@@ -1678,6 +1678,15 @@ impl BrowserApp {
                     };
                     save_settings(&self.config);
                 }
+                UiAction::ToggleBookmarksPanel => {
+                    let id = Id::unique("bookmarks_side_panel_open");
+                    let cur = self.egui_ctx.data(|d| d.get_temp::<bool>(id).unwrap_or(false));
+                    self.egui_ctx.data_mut(|d| d.insert_temp(id, !cur));
+                }
+                UiAction::ToggleAutoUpdate => {
+                    self.config.auto_update = !self.config.auto_update;
+                    save_settings(&self.config);
+                }
                 UiAction::SetBookmarksBarMode(mode) => {
                     self.config.bookmarks_bar_mode = mode;
                     self.config.show_bookmarks_bar = mode == config::BookmarksBarMode::Always;
@@ -4362,6 +4371,13 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
                                 );
                             }
                         }
+                        crate::ui::sidebar::show_bookmarks_side_panel(
+                            ui,
+                            &self.config,
+                            &self.bookmarks,
+                            &mut self.favicons,
+                            &mut actions,
+                        );
                     }
                     self.viewport_rect = show_viewport(
                         ui,

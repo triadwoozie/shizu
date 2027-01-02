@@ -1262,6 +1262,8 @@ pub struct UiConfig {
     pub new_tab_bg_dim: u8,
     pub custom_theme_path: String,
     pub onboarding_completed: bool,
+    #[serde(default = "default_true_flag")]
+    pub auto_update: bool,
     pub tab_layout: TabLayout,
     pub startup_behavior: StartupBehavior,
     pub startup_url: String,
@@ -1347,6 +1349,7 @@ impl Default for UiConfig {
             new_tab_bg_dim: 35,
             custom_theme_path: String::new(),
             onboarding_completed: false,
+            auto_update: true,
             tab_layout: TabLayout::TopbarWithVerticalTabs,
             startup_behavior: StartupBehavior::RestoreSession,
             startup_url: String::new(),

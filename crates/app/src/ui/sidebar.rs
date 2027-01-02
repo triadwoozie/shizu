@@ -169,6 +169,184 @@ pub fn show_sidebar(
     }
 }
 
+/// Renders the sleek Bookmarks side panel right after the sidebar (instead of replacing the page).
+pub fn show_bookmarks_side_panel(
+    ui: &mut Ui,
+    config: &UiConfig,
+    bookmarks: &[crate::storage::Bookmark],
+    favicons: &mut FaviconCache,
+    actions: &mut Vec<UiAction>,
+) {
+    let open_id = Id::unique("bookmarks_side_panel_open");
+    let open = ui.ctx().data(|d| d.get_temp::<bool>(open_id).unwrap_or(false));
+    let t = ui.ctx().animate_bool_with_time(Id::unique("bookmarks_panel_anim"), open, 0.16);
+    if t <= 0.01 {
+        return;
+    }
+    let ease = 1.0 - (1.0 - t).powi(3);
+    let width = (264.0 * ease).max(1.0);
+    let p = Palette::for_ctx(ui.ctx(), config);
+
+    let filter_id = Id::unique("bookmarks_panel_filter");
+    let mut filter = ui.ctx().data(|d| d.get_temp::<String>(filter_id).unwrap_or_default());
+
+    egui::Panel::left(Id::unique("bookmarks_side_drawer"))
+        .resizable(false)
+        .default_size(width)
+        .min_size(width)
+        .max_size(width)
+        .show_separator_line(false)
+        .frame(
+            Frame::new()
+                .fill(p.popover_bg)
+                .stroke(Stroke::new(1.0, p.border))
+                .inner_margin(Margin::symmetric(10, 10)),
+        )
+        .show(ui, |ui| {
+            ui.set_opacity(ease);
+            ui.horizontal(|ui| {
+                icons::paint_sized(
+                    ui.painter(),
+                    pos2(ui.cursor().left() + 8.0, ui.cursor().top() + 10.0),
+                    IconKind::Star,
+                    15.0,
+                    p.accent,
+                );
+                ui.add_space(22.0);
+                ui.label(
+                    RichText::new("Bookmarks")
+                        .size(13.5)
+                        .strong()
+                        .color(p.text_primary),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let (xr, xresp) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
+                    icons::paint_sized(
+                        ui.painter(),
+                        xr.center(),
+                        IconKind::Close,
+                        13.0,
+                        if xresp.hovered() { p.text_primary } else { p.text_secondary },
+                    );
+                    if xresp.clicked() {
+                        ui.ctx().data_mut(|d| d.insert_temp(open_id, false));
+                    }
+                });
+            });
+            ui.add_space(8.0);
+            let search = egui::TextEdit::singleline(&mut filter)
+                .hint_text("Search bookmarks...")
+                .desired_width(f32::INFINITY);
+            ui.add(search);
+            ui.ctx().data_mut(|d| d.insert_temp(filter_id, filter.clone()));
+            ui.add_space(8.0);
+
+            let q = filter.trim().to_ascii_lowercase();
+            ScrollArea::vertical()
+                .id_salt(Id::unique("bm_side_scroll"))
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    let mut count = 0usize;
+                    for bm in bookmarks {
+                        if !q.is_empty()
+                            && !bm.title.to_ascii_lowercase().contains(&q)
+                            && !bm.url.to_ascii_lowercase().contains(&q)
+                        {
+                            continue;
+                        }
+                        count += 1;
+                        let (row, resp) = ui.allocate_exact_size(
+                            Vec2::new(ui.available_width(), 34.0),
+                            Sense::click(),
+                        );
+                        if resp.hovered() {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                            ui.painter().rect_filled(
+                                row,
+                                CornerRadius::same(CHROME_RADIUS),
+                                p.surface_hover,
+                            );
+                        }
+                        let host = extract_host(&bm.url).unwrap_or_default();
+                        let icon_c = pos2(row.left() + 14.0, row.center().y);
+                        if let Some(tex) = favicons.get_or_fetch(ui.ctx(), &host, None) {
+                            let ir = Rect::from_center_size(icon_c, Vec2::splat(16.0));
+                            ui.painter().image(
+                                tex.id(),
+                                ir,
+                                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                                Color32::WHITE,
+                            );
+                        } else {
+                            icons::paint_sized(
+                                ui.painter(),
+                                icon_c,
+                                IconKind::Globe,
+                                14.0,
+                                p.text_secondary,
+                            );
+                        }
+                        let label = if bm.title.trim().is_empty() {
+                            host.as_str()
+                        } else {
+                            bm.title.as_str()
+                        };
+                        let galley = ui.painter().layout_no_wrap(
+                            label.to_owned(),
+                            FontId::proportional(12.5),
+                            p.text_primary,
+                        );
+                        let clip = Rect::from_min_size(
+                            pos2(row.left() + 28.0, row.top()),
+                            Vec2::new((row.width() - 52.0).max(20.0), row.height()),
+                        );
+                        ui.painter().with_clip_rect(clip).galley(
+                            pos2(row.left() + 28.0, row.center().y - galley.size().y * 0.5),
+                            galley,
+                            p.text_primary,
+                        );
+                        let dr = Rect::from_center_size(
+                            pos2(row.right() - 12.0, row.center().y),
+                            Vec2::splat(18.0),
+                        );
+                        let dresp = ui.interact(
+                            dr,
+                            Id::unique(("bm_side_del", &bm.url)),
+                            Sense::click(),
+                        );
+                        if resp.hovered() || dresp.hovered() {
+                            icons::paint_sized(
+                                ui.painter(),
+                                dr.center(),
+                                IconKind::Close,
+                                11.0,
+                                if dresp.hovered() { p.danger } else { p.text_secondary },
+                            );
+                        }
+                        if dresp.clicked() {
+                            actions.push(UiAction::RemoveBookmark(bm.url.clone()));
+                        } else if resp.middle_clicked() {
+                            actions.push(UiAction::OpenNewTabWithUrl(bm.url.clone()));
+                        } else if resp.clicked() {
+                            actions.push(UiAction::NavigateUrl(bm.url.clone()));
+                        }
+                    }
+                    if count == 0 {
+                        ui.add_space(16.0);
+                        ui.label(
+                            RichText::new(if bookmarks.is_empty() {
+                                "No bookmarks yet."
+                            } else {
+                                "No matching bookmarks."
+                            })
+                            .size(12.0)
+                            .color(p.text_secondary),
+                        );
+                    }
+                });
+        });
+}
+
 /// Renders the slim vertical tab rail directly underneath the topbar (`TabLayout::TopbarWithVerticalTabs`).
 #[allow(clippy::too_many_arguments)]
 pub fn show_vertical_tab_rail(
@@ -761,10 +939,7 @@ pub fn show_vertical_tab_rail(
                     "Bookmarks (Ctrl+Shift+O)",
                     IconKind::Star,
                     false,
-                    UiAction::OpenInternal {
-                        url: "browser://bookmarks",
-                        title: "Bookmarks",
-                    },
+                    UiAction::ToggleBookmarksPanel,
                 ),
                 (
                     "vrail_hist",
@@ -1984,10 +2159,7 @@ pub(crate) fn show_browser_menu(
                     menu_separator(ui, p);
 
                     if menu_row(ui, p, "Bookmarks", "Ctrl+Shift+O").clicked() {
-                        actions.push(UiAction::OpenInternal {
-                            url: "browser://bookmarks",
-                            title: "Bookmarks",
-                        });
+                        actions.push(UiAction::ToggleBookmarksPanel);
                         *menu_open = false;
                     }
                     if menu_row(ui, p, "History", "Ctrl+H").clicked() {

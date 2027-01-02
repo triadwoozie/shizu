@@ -416,7 +416,7 @@ fn show_selected_category(
         SettingsCategory::Languages => show_cat_languages(ui, config, p, page_state, actions),
         SettingsCategory::Performance => show_cat_performance(ui, config, p, actions),
         SettingsCategory::System => show_cat_system(ui, config, p, page_state, actions),
-        SettingsCategory::Updates => show_cat_updates(ui, p, actions),
+        SettingsCategory::Updates => show_cat_updates(ui, config, p, actions),
         SettingsCategory::About => show_cat_about(ui, adblock, p, actions),
     }
 }
@@ -2421,7 +2421,7 @@ fn show_cat_system(
     });
 }
 
-fn show_cat_updates(ui: &mut Ui, p: &Palette, actions: &mut Vec<UiAction>) {
+fn show_cat_updates(ui: &mut Ui, config: &UiConfig, p: &Palette, actions: &mut Vec<UiAction>) {
     let updater = ui.ctx().data(|d| {
         d.get_temp::<crate::updater::UpdaterHandle>(Id::unique("shizu_updater_handle"))
     });
@@ -2438,6 +2438,18 @@ fn show_cat_updates(ui: &mut Ui, p: &Palette, actions: &mut Vec<UiAction>) {
         .collect();
 
     settings_card(ui, p, |ui| {
+        settings_row(
+            ui,
+            p,
+            "Automatic updates",
+            Some("Check for Shizu and CEF updates automatically on startup"),
+            |ui| {
+                if pill_toggle(ui, p, "toggle_auto_update", config.auto_update).clicked() {
+                    actions.push(UiAction::ToggleAutoUpdate);
+                }
+            },
+        );
+        row_divider(ui, p);
         settings_row(
             ui,
             p,
@@ -2602,7 +2614,7 @@ fn show_cat_about(
 }
 
 /// Interactive multi-dot gradient maker inspired by BetterZenGradientPicker.
-fn show_custom_gradient_maker(
+pub(crate) fn show_custom_gradient_maker(
     ui: &mut Ui,
     config: &UiConfig,
     p: &Palette,
