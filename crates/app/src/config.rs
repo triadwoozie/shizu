@@ -191,11 +191,11 @@ pub fn parse_accent_hex(input: &str) -> Option<[u8; 3]> {
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GradientTheme {
     /// Warm dusk sepia/amber wash inspired by Zen dark themes.
-    #[default]
     WarmDusk,
     /// Soft dusty lavender-slate inspired by Zen muted themes.
     SlateLavender,
     /// Cool arctic blue-slate.
+    #[default]
     NordFrost,
     /// Muted sage-forest green.
     Moss,
@@ -1486,7 +1486,7 @@ impl Default for UiConfig {
             theme: ThemeMode::PureBlack,
             accent: AccentPreset::Blue,
             custom_accent_hex: String::from("#5E9BFF"),
-            gradient_theme: GradientTheme::WarmDusk,
+            gradient_theme: GradientTheme::NordFrost,
             adaptive_gradient: false,
             custom_gradient: CustomGradient::default(),
             stickers: Vec::new(),
