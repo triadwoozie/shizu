@@ -713,8 +713,15 @@ fn import_chromium_tabs(profile_dir: &Path, bundle: &mut ImportBundle) {
             }
         })
         .collect();
-    // Newest Session_* / Tabs_* files first.
-    files.sort_by(|a, b| b.0.cmp(&a.0));
+    // Prefer `Session_*` (currently open windows/tabs) over `Tabs_*` (recently closed tabs).
+    // Within each group, pick the newest timestamp first.
+    files.sort_by(|a, b| {
+        let a_is_session = a.0.starts_with("Session_");
+        let b_is_session = b.0.starts_with("Session_");
+        b_is_session
+            .cmp(&a_is_session)
+            .then_with(|| b.0.cmp(&a.0))
+    });
 
     let mut seen = HashSet::new();
     for (name, path) in files {
@@ -735,7 +742,7 @@ fn import_chromium_tabs(profile_dir: &Path, bundle: &mut ImportBundle) {
                 }
             }
         }
-        if !bundle.tabs.is_empty() && name.starts_with("Tabs_") {
+        if !bundle.tabs.is_empty() && name.starts_with("Session_") {
             break;
         }
     }
