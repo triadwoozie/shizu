@@ -35,11 +35,12 @@ pub enum InternalPage {
     Mods,
 }
 
-/// Parses a `browser://...` or `chrome://...` URL into an [`InternalPage`].
+/// Parses a `shizu://...`, `browser://...`, or `chrome://...` URL into an [`InternalPage`].
 #[must_use]
 pub fn parse_internal_url(url: &str) -> Option<InternalPage> {
     let rest = url
-        .strip_prefix("browser://")
+        .strip_prefix("shizu://")
+        .or_else(|| url.strip_prefix("browser://"))
         .or_else(|| url.strip_prefix("chrome://"))?;
     let slug = rest.split(['/', '?', '#']).next()?.to_ascii_lowercase();
     match slug.as_str() {
@@ -1294,16 +1295,26 @@ fn show_welcome_page(
     // Paint ambient rounded backdrop matching card radius
     paint_mesh_in_rect(ui, full_rect, &hero_grid, if step == 0 { 255 } else { 225 }, 12);
 
-    // Animated step indicator dots at top-center
+    // Evenly spaced animated step indicator dots at top-center (4 steps).
     let dots_y = full_rect.top() + 28.0;
-    for i in 0..3u8 {
-        let active = i == step;
-        let dot_t = ui.ctx().animate_bool_with_time(Id::unique(("welcome_dot", i)), active, 0.18);
-        let dx = (i as f32 - 1.0) * 20.0;
-        let w = 7.0 + dot_t * 14.0;
-        let dot_rect = Rect::from_center_size(pos2(full_rect.center().x + dx, dots_y), Vec2::new(w, 7.0));
-        let c = Color32::from_rgba_unmultiplied(255, 255, 255, (115.0 + dot_t * 130.0) as u8);
+    let dot_gap = 8.0;
+    let mut dot_ts = [0.0f32; 4];
+    let mut dot_ws = [7.0f32; 4];
+    let mut total_w = dot_gap * 3.0;
+    for i in 0..4usize {
+        let t = ui
+            .ctx()
+            .animate_bool_with_time(Id::unique(("welcome_dot", i as u8)), i as u8 == step, 0.18);
+        dot_ts[i] = t;
+        dot_ws[i] = 7.0 + t * 14.0;
+        total_w += dot_ws[i];
+    }
+    let mut cursor_x = full_rect.center().x - total_w * 0.5;
+    for i in 0..4usize {
+        let dot_rect = Rect::from_min_size(pos2(cursor_x, dots_y - 3.5), Vec2::new(dot_ws[i], 7.0));
+        let c = Color32::from_rgba_unmultiplied(255, 255, 255, (115.0 + dot_ts[i] * 130.0) as u8);
         ui.painter().rect_filled(dot_rect, CornerRadius::same(4), c);
+        cursor_x += dot_ws[i] + dot_gap;
     }
 
     if step == 0 {
@@ -1406,11 +1417,110 @@ fn show_welcome_page(
         );
 
         if step == 1 {
+            use crate::config::TabLayout;
             let mut left_ui = ui.new_child(egui::UiBuilder::new().max_rect(left_rect.shrink(34.0)));
             left_ui.with_layout(egui::Layout::top_down(Align::Min), |ui| {
                 if welcome_back_btn(ui, p).clicked() {
                     prev_step = step;
                     step = 0;
+                    changed_at = now;
+                }
+                ui.add_space(20.0);
+                ui.label(
+                    RichText::new("Choose your\nlayout.")
+                        .size(28.0)
+                        .strong()
+                        .color(Color32::WHITE),
+                );
+                ui.add_space(12.0);
+                ui.label(
+                    RichText::new("Pick how your tabs and toolbar sit. You can change this anytime in Settings or the menu.")
+                        .size(13.0)
+                        .color(Color32::from_rgba_unmultiplied(255, 255, 255, 178)),
+                );
+                ui.with_layout(egui::Layout::bottom_up(Align::Center), |ui| {
+                    if welcome_primary_btn(ui, "welcome_layout_next", "Next", 42.0, accent_btn, accent_btn_hover).clicked() {
+                        prev_step = step;
+                        step = 2;
+                        changed_at = now;
+                    }
+                });
+            });
+
+            let layouts: &[(TabLayout, &str, &str)] = &[
+                (TabLayout::TopbarWithVerticalTabs, "Topbar + Vertical Tabs", "Recommended · address bar on top, calm rail on left"),
+                (TabLayout::VerticalSidebar, "Vertical Sidebar", "Full-height Zen-style sidebar with everything tucked left"),
+                (TabLayout::HorizontalTopBar, "Horizontal Top Bar", "Classic browser layout with tabs along the top edge"),
+            ];
+            let mut right_ui = ui.new_child(egui::UiBuilder::new().max_rect(right_rect.shrink(34.0)));
+            right_ui.with_layout(egui::Layout::top_down(Align::Center), |ui| {
+                ui.add_space(26.0);
+                for &(layout, title, desc) in layouts {
+                    let selected = config.tab_layout == layout;
+                    let (row_rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 72.0), Sense::click());
+                    let sel_t = ui.ctx().animate_bool_with_time(Id::unique(("welcome_lay_sel", layout as u8)), selected, 0.16);
+                    let hov_t = ui.ctx().animate_bool_with_time(Id::unique(("welcome_lay_hov", layout as u8)), resp.hovered() && !selected, 0.12);
+                    let fill = lerp_color(
+                        lerp_color(Color32::from_rgba_unmultiplied(255, 255, 255, 10), Color32::from_rgba_unmultiplied(255, 255, 255, 20), hov_t),
+                        Color32::from_rgba_unmultiplied(0x2E, 0x4E, 0x72, 92),
+                        sel_t,
+                    );
+                    let stroke_col = lerp_color(
+                        Color32::from_rgba_unmultiplied(255, 255, 255, 20),
+                        accent_ring,
+                        sel_t,
+                    );
+                    ui.painter().rect(
+                        row_rect,
+                        CornerRadius::same(12),
+                        fill,
+                        Stroke::new(1.0 + 0.5 * sel_t, stroke_col),
+                        StrokeKind::Inside,
+                    );
+                    // Mini wireframe layout preview icon on right
+                    let mini = Rect::from_min_max(
+                        pos2(row_rect.right() - 70.0, row_rect.center().y - 20.0),
+                        pos2(row_rect.right() - 14.0, row_rect.center().y + 20.0),
+                    );
+                    ui.painter().rect(
+                        mini,
+                        CornerRadius::same(5),
+                        Color32::from_rgba_unmultiplied(255, 255, 255, 14),
+                        Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 65)),
+                        StrokeKind::Inside,
+                    );
+                    let bar_col = lerp_color(Color32::from_rgba_unmultiplied(255, 255, 255, 80), accent_ring, sel_t);
+                    match layout {
+                        TabLayout::TopbarWithVerticalTabs => {
+                            ui.painter().rect_filled(Rect::from_min_size(mini.min + Vec2::new(3.0, 3.0), Vec2::new(mini.width() - 6.0, 6.0)), CornerRadius::same(2), bar_col);
+                            ui.painter().rect_filled(Rect::from_min_size(mini.min + Vec2::new(3.0, 12.0), Vec2::new(13.0, mini.height() - 15.0)), CornerRadius::same(2), bar_col);
+                        }
+                        TabLayout::VerticalSidebar => {
+                            ui.painter().rect_filled(Rect::from_min_size(mini.min + Vec2::new(3.0, 3.0), Vec2::new(14.0, mini.height() - 6.0)), CornerRadius::same(2), bar_col);
+                        }
+                        TabLayout::HorizontalTopBar => {
+                            ui.painter().rect_filled(Rect::from_min_size(mini.min + Vec2::new(3.0, 3.0), Vec2::new(mini.width() - 6.0, 9.0)), CornerRadius::same(2), bar_col);
+                        }
+                    }
+                    let radio_c = pos2(row_rect.left() + 24.0, row_rect.center().y);
+                    ui.painter().circle_stroke(radio_c, 8.5, Stroke::new(1.5, lerp_color(Color32::from_rgba_unmultiplied(255, 255, 255, 110), accent_ring, sel_t)));
+                    if sel_t > 0.02 {
+                        ui.painter().circle_filled(radio_c, 4.8 * sel_t, accent_ring);
+                    }
+                    ui.painter().text(pos2(row_rect.left() + 46.0, row_rect.center().y - 9.0), Align2::LEFT_CENTER, title, FontId::proportional(14.0), Color32::WHITE);
+                    ui.painter().text(pos2(row_rect.left() + 46.0, row_rect.center().y + 10.0), Align2::LEFT_CENTER, desc, FontId::proportional(11.0), Color32::from_rgba_unmultiplied(255, 255, 255, 160));
+                    if resp.clicked() {
+                        actions.push(UiAction::SetTabLayout(layout));
+                    }
+                    ui.add_space(10.0);
+                }
+            });
+        } else if step == 2 {
+            let mut left_ui = ui.new_child(egui::UiBuilder::new().max_rect(left_rect.shrink(34.0)));
+            left_ui.with_layout(egui::Layout::top_down(Align::Min), |ui| {
+                if welcome_back_btn(ui, p).clicked() {
+                    prev_step = step;
+                    step = 1;
                     changed_at = now;
                 }
                 ui.add_space(20.0);
@@ -1429,7 +1539,7 @@ fn show_welcome_page(
                 ui.with_layout(egui::Layout::bottom_up(Align::Center), |ui| {
                     if welcome_primary_btn(ui, "welcome_next_btn", "Next", 42.0, accent_btn, accent_btn_hover).clicked() {
                         prev_step = step;
-                        step = 2;
+                        step = 3;
                         changed_at = now;
                     }
                 });
@@ -1511,7 +1621,7 @@ fn show_welcome_page(
             left_ui.with_layout(egui::Layout::top_down(Align::Min), |ui| {
                 if welcome_back_btn(ui, p).clicked() {
                     prev_step = step;
-                    step = 1;
+                    step = 2;
                     changed_at = now;
                 }
                 ui.add_space(20.0);

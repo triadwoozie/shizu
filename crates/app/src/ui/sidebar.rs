@@ -45,12 +45,13 @@ pub fn show_sidebar(
 ) {
     let p = Palette::for_ctx(ui.ctx(), config);
     let metrics = crate::theme::LayoutMetrics::for_density(config.ui_density);
+    let min_exp_w = metrics.sidebar_expanded_min_width.max(216.0);
     let target_width = if config.sidebar_collapsed {
         metrics.sidebar_collapsed_width
     } else if config.compact_mode {
-        (config.sidebar_width_px as f32).clamp(metrics.sidebar_expanded_min_width, 196.0)
+        (config.sidebar_width_px as f32).clamp(min_exp_w, 240.0)
     } else {
-        (config.sidebar_width_px as f32).clamp(metrics.sidebar_expanded_min_width, 420.0)
+        (config.sidebar_width_px as f32).clamp(min_exp_w, 420.0)
     };
     let is_resizing = ui.ctx().data(|d| d.get_temp::<bool>(Id::unique("sidebar_drag_resizing")).unwrap_or(false));
     let width = if is_resizing {
@@ -366,12 +367,13 @@ pub fn show_vertical_tab_rail(
             .is_some()
     });
     let rail_bg = if has_fx { p.viewport_bg } else { p.sidebar_bg };
+    let min_exp_w = metrics.sidebar_expanded_min_width.max(216.0);
     let target_width = if config.sidebar_collapsed {
         metrics.sidebar_collapsed_width
     } else if config.compact_mode {
-        (config.sidebar_width_px as f32).clamp(metrics.sidebar_expanded_min_width, 196.0)
+        (config.sidebar_width_px as f32).clamp(min_exp_w, 240.0)
     } else {
-        (config.sidebar_width_px as f32).clamp(metrics.sidebar_expanded_min_width, 420.0)
+        (config.sidebar_width_px as f32).clamp(min_exp_w, 420.0)
     };
     let width = if config.sidebar_collapsed {
         ui.ctx().animate_value_with_time(

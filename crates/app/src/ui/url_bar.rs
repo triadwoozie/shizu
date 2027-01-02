@@ -28,7 +28,10 @@ use crate::ui::{
 #[must_use]
 pub fn format_display_url(raw: &str) -> String {
     let trimmed = raw.trim();
-    if trimmed.starts_with("browser://") || trimmed.starts_with("chrome://") {
+    if trimmed.starts_with("shizu://")
+        || trimmed.starts_with("browser://")
+        || trimmed.starts_with("chrome://")
+    {
         return trimmed.to_owned();
     }
     let stripped = trimmed
@@ -1042,7 +1045,11 @@ fn show_site_info_popover(
     let host = extract_host(url).unwrap_or_else(|| "local".to_owned());
     let status = if url.starts_with("https://") {
         "Connection is secure (HTTPS)"
-    } else if url.starts_with("browser://") || url.starts_with("chrome://") || url.is_empty() {
+    } else if url.starts_with("shizu://")
+        || url.starts_with("browser://")
+        || url.starts_with("chrome://")
+        || url.is_empty()
+    {
         "Internal browser page"
     } else {
         "Connection is not secure (HTTP)"

@@ -582,7 +582,10 @@ impl OmniboxState {
             let mut seen = std::collections::HashSet::new();
             if include_history {
                 for h in history.iter().rev() {
-                    if h.url.is_empty() || h.url.starts_with("browser://") {
+                    if h.url.is_empty()
+                        || h.url.starts_with("shizu://")
+                        || h.url.starts_with("browser://")
+                    {
                         continue;
                     }
                     if seen.insert(h.url.clone()) {
@@ -605,7 +608,10 @@ impl OmniboxState {
             }
             if include_bookmarks {
                 for b in bookmarks {
-                    if b.url.is_empty() || b.url.starts_with("browser://") {
+                    if b.url.is_empty()
+                        || b.url.starts_with("shizu://")
+                        || b.url.starts_with("browser://")
+                    {
                         continue;
                     }
                     if seen.insert(b.url.clone()) {
