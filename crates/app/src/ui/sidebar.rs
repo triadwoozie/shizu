@@ -506,8 +506,9 @@ pub fn show_vertical_tab_rail(
                 && pin_drop_rect.is_some_and(|dr| {
                     ui.input(|i| {
                         i.pointer
-                            .interact_pos()
-                            .is_some_and(|pt| dr.expand(8.0).contains(pt))
+                            .latest_pos()
+                            .or_else(|| i.pointer.interact_pos())
+                            .is_some_and(|pt| dr.expand(16.0).contains(pt))
                     })
                 });
 
@@ -1695,8 +1696,10 @@ fn show_essentials_grid(
     let cols = 3usize;
     let total_items = slots.len() + usize::from(include_drop);
     let num_rows = total_items.div_ceil(cols);
-    let pointer_pos = ui.input(|i| i.pointer.interact_pos());
-    let mut drop_zone_rect: Option<Rect> = None;
+    let pointer_pos = ui.input(|i| i.pointer.latest_pos().or_else(|| i.pointer.interact_pos()));
+    let mut full_grid_rect: Option<Rect> = None;
+    let ess_drag_id = Id::unique("ess_dragging_slot_idx");
+    let mut dragging_slot = ui.ctx().data(|d| d.get_temp::<Option<usize>>(ess_drag_id).flatten());
 
     for row_idx in 0..num_rows {
         let is_drop_only_row = row_idx * cols == slots.len() && include_drop;
@@ -1710,6 +1713,10 @@ fn show_essentials_grid(
             ui.add_space(gap_scaled);
         }
         let (row_rect, _) = ui.allocate_exact_size(Vec2::new(avail, row_h), Sense::hover());
+        full_grid_rect = Some(match full_grid_rect {
+            Some(prev) => prev.union(row_rect),
+            None => row_rect,
+        });
         let inner_w = row_rect.width() - gap * (cols as f32 - 1.0);
         let tile_w = (inner_w / cols as f32).max(24.0);
 
@@ -1725,7 +1732,49 @@ fn show_essentials_grid(
 
             if flat_idx < slots.len() {
                 let slot = &slots[flat_idx];
-                let resp = ui.interact(rect, Id::unique(("ess_tile", slot.index)), Sense::click());
+                let resp = ui.interact(rect, Id::unique(("ess_tile", slot.index)), Sense::click_and_drag());
+                if resp.drag_started_by(egui::PointerButton::Primary) {
+                    dragging_slot = Some(slot.index);
+                    ui.ctx().data_mut(|d| d.insert_temp(ess_drag_id, Some(slot.index)));
+                }
+                if dragging_slot == Some(slot.index) {
+                    if let Some(pt) = pointer_pos {
+                        let fg = ui.ctx().layer_painter(egui::LayerId::new(
+                            Order::Tooltip,
+                            Id::unique("ess_drag_ghost"),
+                        ));
+                        let ghost = Rect::from_center_size(pt, rect.size());
+                        fg.rect(
+                            ghost,
+                            CornerRadius::same(10),
+                            p.popover_bg,
+                            Stroke::new(1.5, p.accent),
+                            egui::StrokeKind::Inside,
+                        );
+                        paint_essential_icon_at(
+                            ui,
+                            ghost.center(),
+                            slot,
+                            favicons,
+                            favicon_urls,
+                            false,
+                            p.text_primary,
+                        );
+                    }
+                    if ui.input(|i| i.pointer.primary_released()) {
+                        if let (Some(pt), Some(grid_r)) = (pointer_pos, full_grid_rect) {
+                            if pt.y > grid_r.bottom() + 10.0 {
+                                if let Some(tid) = slot.tab_id {
+                                    actions.push(UiAction::UnpinEssential(tid));
+                                } else {
+                                    actions.push(UiAction::RemoveEssential(slot.index));
+                                }
+                            }
+                        }
+                        dragging_slot = None;
+                        ui.ctx().data_mut(|d| d.insert_temp(ess_drag_id, None::<usize>));
+                    }
+                }
 
                 let is_active = slot.tab_id.is_some() && slot.tab_id == state.active_tab_id();
                 let is_discarded = slot
@@ -1851,11 +1900,10 @@ fn show_essentials_grid(
                     14.0 + hot_t * 3.0,
                     plus_col,
                 );
-                drop_zone_rect = Some(rect);
             }
         }
     }
-    drop_zone_rect
+    full_grid_rect
 }
 
 fn show_workspace_switcher(
