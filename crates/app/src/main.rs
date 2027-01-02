@@ -1989,7 +1989,6 @@ impl BrowserApp {
                 }
                 UiAction::SetGradientTheme(gradient) => {
                     self.config.gradient_theme = gradient;
-                    self.config.adaptive_gradient = false;
                     self.config.custom_gradient.enabled = false;
                     save_settings(&self.config);
                 }
@@ -2001,7 +2000,6 @@ impl BrowserApp {
                     save_settings(&self.config);
                 }
                 UiAction::UpdateCustomGradient(cg) => {
-                    self.config.adaptive_gradient = false;
                     self.config.custom_gradient = cg;
                     save_settings(&self.config);
                 }
