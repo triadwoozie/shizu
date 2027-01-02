@@ -1351,24 +1351,17 @@ fn show_welcome_page(
             );
         }
 
-        // Generously spaced headline & slogan (zero overlap with icon)
+        // Generously spaced single-line headline & slogan (zero overlap with icon)
         let headline_color = Color32::from_rgba_unmultiplied(255, 255, 255, text_alpha);
         ui.painter().text(
-            pos2(center.x, center.y - 24.0),
+            pos2(center.x, center.y - 6.0),
             Align2::CENTER_CENTER,
-            "Welcome to",
+            "Welcome to Shizu.",
             FontId::proportional(38.0),
             headline_color,
         );
         ui.painter().text(
-            pos2(center.x, center.y + 22.0),
-            Align2::CENTER_CENTER,
-            "Shizu.",
-            FontId::proportional(38.0),
-            headline_color,
-        );
-        ui.painter().text(
-            pos2(center.x, center.y + 66.0),
+            pos2(center.x, center.y + 38.0),
             Align2::CENTER_CENTER,
             "A calm, fast browser crafted around your focus.",
             FontId::proportional(14.0),
@@ -1376,7 +1369,7 @@ fn show_welcome_page(
         );
 
         // Compact rounded arrow CTA button with smooth hover lift
-        let btn_rect = Rect::from_center_size(pos2(center.x, center.y + 116.0), Vec2::new(66.0, 42.0));
+        let btn_rect = Rect::from_center_size(pos2(center.x, center.y + 92.0), Vec2::new(66.0, 42.0));
         let resp = ui.allocate_rect(btn_rect, Sense::click());
         let hover_t = ui.ctx().animate_bool_with_time(Id::unique("welcome_go_hover"), resp.hovered(), 0.14);
         let draw_btn = btn_rect.translate(Vec2::new(0.0, -1.5 * hover_t));

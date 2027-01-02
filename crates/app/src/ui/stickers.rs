@@ -137,14 +137,20 @@ pub fn show_stickers_edit_overlay(
             .order(Order::Foreground)
             .fixed_pos(img_rect.min)
             .show(ctx, |ui| {
-                let (box_rect, move_resp) = ui.allocate_exact_size(img_rect.size(), Sense::drag());
-                let handle_rect = Rect::from_center_size(
-                    pos2(box_rect.right() - 4.0, box_rect.bottom() - 4.0),
-                    Vec2::splat(16.0),
-                );
+                let aspect = th as f32 / tw as f32;
+                let (box_rect, _) = ui.allocate_exact_size(img_rect.size(), Sense::hover());
+
+                // Register the bottom-right resize knob FIRST with a generous hit target so
+                // egui routes corner drags to resize instead of move.
+                let handle_rect = Rect::from_center_size(box_rect.right_bottom(), Vec2::splat(22.0));
                 let resize_resp = ui.interact(
                     handle_rect,
                     Id::unique(("sticker_resize", idx)),
+                    Sense::click_and_drag(),
+                );
+                let move_resp = ui.interact(
+                    box_rect,
+                    Id::unique(("sticker_move", idx)),
                     Sense::drag(),
                 );
 
@@ -161,29 +167,39 @@ pub fn show_stickers_edit_overlay(
                 );
                 // Bottom-right resize knob
                 ui.painter().rect_filled(
-                    Rect::from_center_size(handle_rect.center(), Vec2::splat(10.0)),
+                    Rect::from_center_size(handle_rect.center(), Vec2::splat(11.0)),
                     CornerRadius::same(3),
                     p.accent,
                 );
                 ui.painter().rect_stroke(
-                    Rect::from_center_size(handle_rect.center(), Vec2::splat(10.0)),
+                    Rect::from_center_size(handle_rect.center(), Vec2::splat(11.0)),
                     CornerRadius::same(3),
                     Stroke::new(1.0, Color32::WHITE),
                     StrokeKind::Inside,
                 );
 
-                if move_resp.hovered() || move_resp.dragged() {
-                    ui.ctx().set_cursor_icon(egui::CursorIcon::Move);
-                }
                 if resize_resp.hovered() || resize_resp.dragged() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeNwSe);
+                } else if move_resp.hovered() || move_resp.dragged() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Move);
                 }
 
                 let mut next = sticker.clone();
                 if move_resp.hovered() || resize_resp.hovered() {
                     let scroll = ui.input(|i| i.smooth_scroll_delta.y);
                     if scroll.abs() > 0.1 {
-                        next.width_px = (draw_w + scroll * 3.0).clamp(24.0, 4096.0).round() as u16;
+                        let new_w = (draw_w + scroll * 3.0).clamp(24.0, 4096.0);
+                        let new_h = new_w * aspect;
+                        // Keep top-left corner pinned while zooming with scroll wheel.
+                        let ncx = img_rect.left() + new_w * 0.5;
+                        let ncy = img_rect.top() + new_h * 0.5;
+                        next.width_px = new_w.round() as u16;
+                        next.x_milli = (((ncx - bounds.left()) / bounds.width()) * 1000.0)
+                            .clamp(0.0, 1000.0)
+                            .round() as u16;
+                        next.y_milli = (((ncy - bounds.top()) / bounds.height()) * 1000.0)
+                            .clamp(0.0, 1000.0)
+                            .round() as u16;
                         actions.push(UiAction::UpdateSticker {
                             index: idx,
                             sticker: next.clone(),
@@ -192,8 +208,20 @@ pub fn show_stickers_edit_overlay(
                     }
                 }
                 if resize_resp.dragged() {
-                    let delta = resize_resp.drag_delta().x;
-                    next.width_px = (draw_w + delta).clamp(24.0, 4096.0).round() as u16;
+                    let d = resize_resp.drag_delta();
+                    let delta = if d.x.abs() >= d.y.abs() { d.x } else { d.y / aspect.max(0.1) };
+                    let new_w = (draw_w + delta).clamp(24.0, 4096.0);
+                    let new_h = new_w * aspect;
+                    // Anchor resize cleanly at top-left so the sticker grows/shrinks in place.
+                    let ncx = img_rect.left() + new_w * 0.5;
+                    let ncy = img_rect.top() + new_h * 0.5;
+                    next.width_px = new_w.round() as u16;
+                    next.x_milli = (((ncx - bounds.left()) / bounds.width()) * 1000.0)
+                        .clamp(0.0, 1000.0)
+                        .round() as u16;
+                    next.y_milli = (((ncy - bounds.top()) / bounds.height()) * 1000.0)
+                        .clamp(0.0, 1000.0)
+                        .round() as u16;
                     actions.push(UiAction::UpdateSticker {
                         index: idx,
                         sticker: next,

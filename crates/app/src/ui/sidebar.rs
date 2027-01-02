@@ -60,7 +60,7 @@ pub fn show_sidebar(
         ui.ctx().animate_value_with_time(
             Id::unique("sidebar_width_anim"),
             target_width,
-            0.14,
+            0.22,
         )
     };
     let is_collapsed_visual = width < (metrics.sidebar_collapsed_width + SIDEBAR_EXPANDED_WIDTH) * 0.5;
@@ -395,14 +395,18 @@ pub fn show_vertical_tab_rail(
     } else {
         (config.sidebar_width_px as f32).clamp(min_exp_w, 420.0)
     };
-    let width = if config.sidebar_collapsed {
+    let is_resizing = ui.ctx().data(|d| {
+        d.get_temp::<bool>(Id::unique("sidebar_drag_resizing"))
+            .unwrap_or(false)
+    });
+    let width = if is_resizing {
+        target_width
+    } else {
         ui.ctx().animate_value_with_time(
             Id::unique("vrail_width_anim"),
             target_width,
-            0.14,
+            0.22,
         )
-    } else {
-        target_width
     };
     let is_collapsed_visual = width < 100.0;
 
