@@ -4329,6 +4329,13 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
                                 grad_alpha,
                             );
                         }
+                        if !is_fullscreen {
+                            ui::stickers::paint_stickers_backdrop(
+                                ui.ctx(),
+                                &self.config,
+                                self.viewport_rect,
+                            );
+                        }
                     }
                     if !is_fullscreen {
                         match self.config.tab_layout {
@@ -4434,10 +4441,9 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
 
                     let modal_palette = Palette::for_ctx(ui.ctx(), &self.config);
                     if !is_fullscreen {
-                        ui::stickers::show_chrome_stickers(
+                        ui::stickers::show_stickers_edit_overlay(
                             ui.ctx(),
                             &self.config,
-                            self.viewport_rect,
                             &modal_palette,
                             &mut actions,
                         );

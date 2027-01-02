@@ -36,16 +36,16 @@ fn load_sticker_texture(ctx: &egui::Context, path: &str) -> Option<TextureHandle
     Some(tex)
 }
 
-/// Paints all chrome stickers clipped strictly outside `viewport_rect`, plus interactive
-/// move/resize handles and a floating `Done editing` pill while Edit Mode is active.
-pub fn show_chrome_stickers(
+/// Paints all chrome stickers onto `LayerId::background()`, clipped strictly outside
+/// `viewport_rect` so they sit above the window gradient and BEHIND every button, URL bar,
+/// tab, and webpage. Must be called right after painting the gradient backdrop and before
+/// `show_topbar` / `show_sidebar` / `show_viewport`.
+pub fn paint_stickers_backdrop(
     ctx: &egui::Context,
     config: &UiConfig,
     viewport_rect: Rect,
-    p: &Palette,
-    actions: &mut Vec<UiAction>,
 ) {
-    if config.stickers.is_empty() && !is_editing(ctx) {
+    if config.stickers.is_empty() {
         return;
     }
 
@@ -53,7 +53,6 @@ pub fn show_chrome_stickers(
     if bounds.width() < 10.0 || bounds.height() < 10.0 {
         return;
     }
-    let editing = is_editing(ctx);
 
     // Split the window into 4 non-overlapping chrome strips strictly OUTSIDE viewport_rect
     // so stickers can mathematically never enter the webpage area.
@@ -74,10 +73,7 @@ pub fn show_chrome_stickers(
         ),
     ];
 
-    let painter = ctx.layer_painter(egui::LayerId::new(
-        Order::Background,
-        Id::unique("chrome_stickers_layer"),
-    ));
+    let painter = ctx.layer_painter(egui::LayerId::background());
     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
 
     for sticker in &config.stickers {
@@ -104,8 +100,20 @@ pub fn show_chrome_stickers(
             }
         }
     }
+}
 
-    if !editing {
+/// Shows interactive move/resize handles and the floating `Done` pill while Edit Mode is active.
+pub fn show_stickers_edit_overlay(
+    ctx: &egui::Context,
+    config: &UiConfig,
+    p: &Palette,
+    actions: &mut Vec<UiAction>,
+) {
+    if !is_editing(ctx) || config.stickers.is_empty() {
+        return;
+    }
+    let bounds = ctx.content_rect();
+    if bounds.width() < 10.0 || bounds.height() < 10.0 {
         return;
     }
 
