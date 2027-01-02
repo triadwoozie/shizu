@@ -164,15 +164,7 @@ pub fn show_settings_page(
                                     );
                                 }
                                 if selected {
-                                    let indicator = Rect::from_min_max(
-                                        pos2(rect.left(), rect.top() + 7.0),
-                                        pos2(rect.left() + 3.0, rect.bottom() - 7.0),
-                                    );
-                                    ui.painter().rect_filled(
-                                        indicator,
-                                        CornerRadius::same(2),
-                                        p.accent,
-                                    );
+                                    // Clean highlight fill + icon tint without a vertical side pill.
                                 }
 
                                 let fg = if selected {
@@ -317,7 +309,7 @@ fn show_search_results(
         let hay = match cat {
             SettingsCategory::GetStarted => "get started startup restore session home url",
             SettingsCategory::Profiles => "profiles account switch create rename delete separate cookies data",
-            SettingsCategory::Appearance => "appearance layout sidebar topbar theme dark light accent bookmarks home autocomplete history tabs zoom compact full url wide address bar",
+            SettingsCategory::Appearance => "appearance layout sidebar topbar theme firefox color theme.zip overlay gradient adaptive custom dark light accent bookmarks home autocomplete history tabs zoom compact full url wide address bar",
             SettingsCategory::Shields => "shields adblock tracker cosmetic allowlist filter lists cache",
             SettingsCategory::Privacy => "privacy security https do not track clear browsing data history cookies",
             SettingsCategory::SearchEngine => "search engine duckduckgo brave startpage google custom suggestions",
@@ -1108,15 +1100,6 @@ fn show_cat_appearance(
             |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    if action_button(ui, p, "Rei Glitch", false).clicked() {
-                        let packed = std::path::Path::new("assets/themes/rei-glitch.zip");
-                        let target = if packed.is_file() {
-                            packed.to_string_lossy().into_owned()
-                        } else {
-                            format!("{}/assets/themes/rei-glitch.zip", env!("CARGO_MANIFEST_DIR").trim_end_matches("/crates/app"))
-                        };
-                        actions.push(UiAction::LoadFirefoxTheme(target));
-                    }
                     if action_button(ui, p, "Load theme.zip", false).clicked() {
                         actions.push(UiAction::LoadFirefoxTheme("theme.zip".to_owned()));
                     }
@@ -1136,13 +1119,13 @@ fn show_cat_appearance(
             "Gradient theme",
             Some("Zen-style multi-stop background wash (zero blur cost)"),
             |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(5.0, 0.0);
                     for &g in GradientTheme::ALL {
                         let selected = !config.custom_gradient.enabled && config.gradient_theme == g;
                         let [c0, c1, c2] = g.swatch();
                         let (rect, resp) =
-                            ui.allocate_exact_size(Vec2::new(34.0, 24.0), Sense::click());
+                            ui.allocate_exact_size(Vec2::new(28.0, 20.0), Sense::click());
                         paint_rounded_gradient_swatch(ui.painter(), rect, 6.0, c0, c1, c2);
                         let stroke_col = if selected {
                             p.accent
@@ -1222,8 +1205,9 @@ fn show_cat_appearance(
                             }
                         }
                     });
-                    ui.add_space(6.0);
+                    ui.add_space(8.0);
                     ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
                         let hex_id = Id::unique("custom_accent_hex_draft");
                         let mut draft = ui
                             .ctx()

@@ -215,7 +215,11 @@ impl Palette {
         if let Some(fx) = ctx.data(|d| {
             d.get_temp::<std::sync::Arc<crate::fx_theme::FxTheme>>(egui::Id::unique("active_fx_theme"))
         }) {
-            return fx.apply_to_palette(base);
+            // Allow the Firefox Color / header overlay to layer cleanly over Dynamic/Adaptive
+            // gradients and built-in themes when adaptive_gradient is enabled.
+            if !config.adaptive_gradient {
+                return fx.apply_to_palette(base);
+            }
         }
         if config.adaptive_gradient {
             if let Some(rgb) = ctx.data(|d| d.get_temp::<[u8; 3]>(egui::Id::unique("adaptive_current_rgb"))) {

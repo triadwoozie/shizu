@@ -87,9 +87,11 @@ pub fn show_topbar(
                 let top_r = ui.max_rect();
                 if let Some(tex) = fx.header_texture(ui.ctx()) {
                     let [tw, th] = tex.resolution();
-                    if th > 0 {
+                    if tw > 0 && th > 0 {
+                        // Scale cleanly to the topbar height, aligned to the right edge with soft alpha
+                        // so toolbar icons and window controls stay crisp over any theme/gradient.
                         let scale = top_r.height().max(46.0) / th as f32;
-                        let draw_w = tw as f32 * scale;
+                        let draw_w = (tw as f32 * scale).min(top_r.width());
                         let img_rect = Rect::from_min_max(
                             pos2(top_r.right() - draw_w, top_r.top()),
                             pos2(top_r.right(), top_r.bottom()),
@@ -98,7 +100,7 @@ pub fn show_topbar(
                             tex.id(),
                             img_rect,
                             Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                            Color32::from_rgba_unmultiplied(255, 255, 255, 220),
+                            Color32::from_rgba_unmultiplied(255, 255, 255, 175),
                         );
                     }
                 }
