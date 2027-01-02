@@ -153,15 +153,26 @@ pub fn show_viewport(
                         (raw_rect.bottom() * ppp).round() / ppp,
                     ),
                 );
+                let pin_id = Id::unique("viewport_resize_pin");
+                let origin_id = Id::unique("viewport_pinned_origin");
                 let fade_id = Id::unique("viewport_resize_fade");
+                let pin_active = ui.ctx().data(|d| d.get_temp::<bool>(pin_id).unwrap_or(false));
                 let fade_alpha = ui.ctx().data(|d| d.get_temp::<f32>(fade_id).unwrap_or(0.0));
 
-                // Anchor the cached texture directly to the live viewport top-left corner so
-                // dragging the sidebar/window never leaves a blank pinned gap on the left.
+                // Keep cached texture pinned at its pre-resize origin/size during sidebar
+                // animation or active drag resize so the page never jumps or flickers;
+                // CEF resizes once when drag stops and fills the exact new viewport.
+                let (draw_origin_x, draw_origin_y) = if pin_active {
+                    let saved = ui.ctx().data(|d| d.get_temp::<(f32, f32)>(origin_id));
+                    saved.unwrap_or((left_px, top_px))
+                } else {
+                    ui.ctx().data_mut(|d| d.insert_temp(origin_id, (left_px, top_px)));
+                    (left_px, top_px)
+                };
                 let natural_w = tex_w as f32 / ppp;
                 let natural_h = tex_h as f32 / ppp;
                 let draw_rect = Rect::from_min_size(
-                    pos2(left_px / ppp, top_px / ppp),
+                    pos2(draw_origin_x / ppp, draw_origin_y / ppp),
                     Vec2::new(natural_w, natural_h),
                 );
                 let clipped_rect = draw_rect.intersect(frame_rect);

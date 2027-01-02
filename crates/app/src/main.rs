@@ -4508,24 +4508,20 @@ impl ApplicationHandler<AppEvent> for BrowserApp {
                     let is_resizing = self
                         .egui_ctx
                         .data(|d| d.get_temp::<bool>(Id::unique("sidebar_drag_resizing")).unwrap_or(false));
-                    let debounce = if is_resizing {
-                        Duration::from_millis(120)
-                    } else {
-                        Duration::from_millis(45)
-                    };
+                    let pin_active = sidebar_anim || is_resizing || self.cef_resize.has_pending();
+                    self.egui_ctx.data_mut(|d| {
+                        d.insert_temp(Id::unique("viewport_resize_pin"), pin_active);
+                    });
+                    // Keep CEF pinned during active drag/animation and fire one clean resize when settled.
                     if let Some((rw, rh, rscale)) = self.cef_resize.poll(
                         (w, h, scale),
-                        sidebar_anim && !is_resizing,
+                        sidebar_anim || is_resizing,
                         now,
-                        debounce,
+                        Duration::from_millis(45),
                     ) {
                         cef.resize(rw, rh, rscale);
                     }
-                    let fade_alpha = if is_resizing {
-                        0.0
-                    } else {
-                        self.cef_resize.fade_alpha(now)
-                    };
+                    let fade_alpha = self.cef_resize.fade_alpha(now);
                     self.egui_ctx.data_mut(|d| {
                         d.insert_temp(Id::unique("viewport_resize_fade"), fade_alpha);
                     });
