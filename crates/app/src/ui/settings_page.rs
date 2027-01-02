@@ -1256,8 +1256,11 @@ fn show_cat_appearance(
                 .to_owned();
             row_divider(ui, p);
             settings_row(ui, p, &fname, None, |ui| {
-                ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
+                    if action_button(ui, p, "Remove", false).clicked() {
+                        actions.push(UiAction::RemoveSticker(idx));
+                    }
                     let mut op = sticker.opacity_pct as i32;
                     if ui
                         .add(
@@ -1274,9 +1277,6 @@ fn show_cat_appearance(
                             sticker: next,
                             persist: true,
                         });
-                    }
-                    if action_button(ui, p, "Remove", false).clicked() {
-                        actions.push(UiAction::RemoveSticker(idx));
                     }
                 });
             });
@@ -1318,37 +1318,41 @@ fn show_cat_appearance(
                         }
                     });
                     ui.add_space(8.0);
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0;
-                        let hex_id = Id::unique("custom_accent_hex_draft");
-                        let mut draft = ui
-                            .ctx()
-                            .data(|d| {
-                                d.get_temp::<String>(hex_id)
-                                    .unwrap_or_else(|| config.custom_accent_hex.clone())
-                            });
-                        let resp = ui.add(
-                            TextEdit::singleline(&mut draft)
-                                .hint_text("#5E9BFF")
-                                .desired_width(88.0),
-                        );
-                        ui.ctx().data_mut(|d| d.insert_temp(hex_id, draft.clone()));
-                        if let Some([r, g, b]) = crate::config::parse_accent_hex(&draft) {
-                            let (pr, _) =
-                                ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
-                            ui.painter()
-                                .circle_filled(pr.center(), 8.0, Color32::from_rgb(r, g, b));
-                            if (resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
-                                || action_button(ui, p, "Apply", config.accent == AccentPreset::Custom)
-                                    .clicked()
-                            {
-                                let normalized = format!("#{}", draft.trim().trim_start_matches('#').to_ascii_uppercase());
-                                actions.push(UiAction::SetCustomAccentHex(normalized));
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(ui.available_width(), 28.0),
+                        egui::Layout::left_to_right(Align::Center),
+                        |ui| {
+                            ui.spacing_mut().item_spacing.x = 8.0;
+                            let hex_id = Id::unique("custom_accent_hex_draft");
+                            let mut draft = ui
+                                .ctx()
+                                .data(|d| {
+                                    d.get_temp::<String>(hex_id)
+                                        .unwrap_or_else(|| config.custom_accent_hex.clone())
+                                });
+                            let resp = ui.add(
+                                TextEdit::singleline(&mut draft)
+                                    .hint_text("#5E9BFF")
+                                    .desired_width(88.0),
+                            );
+                            ui.ctx().data_mut(|d| d.insert_temp(hex_id, draft.clone()));
+                            if let Some([r, g, b]) = crate::config::parse_accent_hex(&draft) {
+                                let (pr, _) =
+                                    ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+                                ui.painter()
+                                    .circle_filled(pr.center(), 8.0, Color32::from_rgb(r, g, b));
+                                if (resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
+                                    || action_button(ui, p, "Apply", config.accent == AccentPreset::Custom)
+                                        .clicked()
+                                {
+                                    let normalized = format!("#{}", draft.trim().trim_start_matches('#').to_ascii_uppercase());
+                                    actions.push(UiAction::SetCustomAccentHex(normalized));
+                                }
+                            } else {
+                                ui.label(RichText::new("Invalid hex").size(11.0).color(p.danger));
                             }
-                        } else {
-                            ui.label(RichText::new("Invalid hex").size(11.0).color(p.danger));
-                        }
-                    });
+                        },
+                    );
                 });
             },
         );

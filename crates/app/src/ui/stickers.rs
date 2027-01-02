@@ -75,7 +75,7 @@ pub fn show_chrome_stickers(
     ];
 
     let painter = ctx.layer_painter(egui::LayerId::new(
-        Order::Middle,
+        Order::Background,
         Id::unique("chrome_stickers_layer"),
     ));
     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
